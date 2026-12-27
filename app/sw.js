@@ -1,5 +1,5 @@
 /* Oobliterated Remote — service worker (shell offline; NUNCA cacheia /api/*). */
-const CACHE = 'oob-remote-static-v7';
+const CACHE = 'oob-remote-static-v8';
 const ASSETS = [
   '/',
   '/index.html',
@@ -73,7 +73,7 @@ self.addEventListener('fetch', (event) => {
 
 function offlineFallback() {
   return new Response(
-    '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><body style="background:#09090B;color:#F5F5F7;font-family:system-ui;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center;box-sizing:border-box"><div style="max-width:360px"><p>Sem conexão com a ponte.</p><p style="color:#8d8f9c;font-size:14px">Verifique se o PC está ligado e na mesma rede — ou peça pro Oobliterated fazer tudo por você. No PC, abra o chat do Oobliterated (OpenCode) e cole:</p><p style="padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:#c3c5cf;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.55;text-align:left">Eu não consegui conectar no Oobliterated Remote. Então faz aí pra mim e me diz o código. Siga o AGENTS.md em https://github.com/mt4s-sys/oobliterated-remote: deixe a ponte rodando e acessível no celular e me diga o endereço e o código de pareamento.</p></div></body></html>',
+    '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><body style="background:#09090B;color:#F5F5F7;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;text-align:center"><div><p>Sem conexão com a ponte.</p><p style="color:#8d8f9c;font-size:14px">Verifique se o PC está ligado e na mesma rede.</p></div></body></html>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   );
 }

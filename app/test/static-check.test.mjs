@@ -166,13 +166,11 @@ test('JS: elementos obrigatórios do contrato visual existem no código', () => 
   assert.ok(js.includes('Notification'));
 });
 
-test('não conseguiu conectar: pedido pronto pro Oobliterated no PWA, README e AGENTS.md', () => {
+test('o pedido pro Oobliterated fica no PC (README/AGENTS.md), não dentro do app', () => {
   const promptHead = 'Eu não consegui conectar no Oobliterated Remote.';
-  const promptTail = 'AGENTS.md em https://github.com/mt4s-sys/oobliterated-remote';
-  assert.ok(js.includes(promptHead) && js.includes(promptTail), 'prompt ausente no app.js');
-  assert.ok(js.includes('buildAgentHelpCard') && js.includes('Copiar pedido'), 'cartão de ajuda ausente no app.js');
-  assert.ok(sw.includes(promptHead) && sw.includes(promptTail), 'prompt ausente no fallback offline do sw.js');
-  assert.ok(css.includes('.agent-help'), 'estilos do cartão de ajuda ausentes no CSS');
+  assert.ok(!js.includes(promptHead) && !js.includes('buildAgentHelpCard'), 'app.js não deve embutir o pedido');
+  assert.ok(!sw.includes(promptHead), 'sw.js não deve embutir o pedido');
+  assert.ok(!css.includes('.agent-help') && !css.includes('.pair-help'), 'styles.css não deve ter estilos do cartão');
   const repoRoot = path.resolve(APP_DIR, '..');
   const agentsMd = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');

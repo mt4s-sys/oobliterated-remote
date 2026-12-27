@@ -22,16 +22,14 @@ Você manda a mensagem no celular → ela cai no chat do PC (o mesmo chat, na me
 
 ## Baixar e instalar
 
-- **APK (app Android):** [`dist/oobliterated-remote-1.0.1.apk`](dist/oobliterated-remote-1.0.1.apk) (≈100 KB) — também nas [Releases](../../releases). É uma casca WebView que abre a interface servida pela ponte (não tem o app embutido: precisa da ponte no ar). Android 7.0+.
+- **APK (app Android):** [`dist/oobliterated-remote-1.0.2.apk`](dist/oobliterated-remote-1.0.2.apk) (≈89 KB) — também nas [Releases](../../releases). É uma casca WebView que abre a interface servida pela ponte (não tem o app embutido: precisa da ponte no ar). Android 7.0+.
 - **PWA (sem instalar nada):** abra o endereço da ponte no Chrome do Android e use **⋮ → Instalar app / Adicionar à tela inicial**.
 
 > O APK fala com a ponte em `http://192.168.3.136:8787` (endereço padrão). Se o IP do seu PC for outro, toque em **Conectar** na tela de erro do app e digite o endereço certo — ou recompile com o seu IP (veja [`android/README.md`](android/README.md)).
 
 ---
 
-## Não conseguiu conectar? Deixa o Oobliterated fazer por você
-
-<img src="docs/screenshots/09-offline-ajuda.png" width="270" alt="PWA offline com o pedido pronto ao Oobliterated"> <img src="docs/screenshots/10-pareamento-pedido.png" width="270" alt="Pareamento com o pedido pronto ao Oobliterated">
+## Não conseguiu conectar? Peça pro Oobliterated fazer por você (no PC)
 
 Se o celular não abrir o app (PC desligado, IP mudou, ponte fora do ar, código expirado...), **abra o chat do Oobliterated (OpenCode) no PC e cole este pedido**:
 
@@ -39,10 +37,7 @@ Se o celular não abrir o app (PC desligado, IP mudou, ponte fora do ar, código
 Eu não consegui conectar no Oobliterated Remote. Então faz aí pra mim e me diz o código. Siga o AGENTS.md em https://github.com/mt4s-sys/oobliterated-remote: deixe a ponte rodando e acessível no celular e me diga o endereço e o código de pareamento.
 ```
 
-O agente segue o [`AGENTS.md`](AGENTS.md) deste repo: sobe/reinicia a ponte, confere autostart, firewall e rede, descobre o IP do PC e responde com o **endereço** e o **código de pareamento** para você abrir no celular.
-
-- **No APK:** a tela “Não consegui falar com o PC” já mostra esse pedido com o botão **Copiar pedido**.
-- **No PWA:** a tela de erro de conexão e o pareamento (em “Não conseguiu conectar?”) também têm o pedido com **Copiar pedido** e o `sw.js` guarda uma página offline com ele.
+O agente segue o [`AGENTS.md`](AGENTS.md) deste repo: sobe/reinicia a ponte, confere autostart, firewall e rede, descobre o IP do PC e responde no chat com o **endereço** e o **código de pareamento** para você abrir no celular.
 
 **Não precisa configurar nada.** Requisitos no PC: Node.js 18+ (LTS), e o projeto `mobile-remote` nesta pasta (ou clone de `https://github.com/mt4s-sys/oobliterated-remote`). O agente só usa a rede local; para acesso fora de casa, opcionalmente Tailscale.
 
@@ -103,7 +98,7 @@ Precisa do **Node.js LTS** instalado (no Windows, o instalador oficial coloca em
 ### 2. Abrir no celular (mesma rede Wi-Fi)
 
 2. No **Chrome do Android**, abra o endereço mostrado (ex.: `http://192.168.1.50:8787`).
-   - Não abriu? Cole o pedido da seção [“Não conseguiu conectar?”](#não-conseguiu-conectar-deixa-o-oobliterated-fazer-por-você) no chat do Oobliterated (OpenCode) do PC — ele configura tudo e te diz o endereço e o código.
+   - Não abriu? No **PC**, cole o pedido da seção [“Não conseguiu conectar?”](#não-conseguiu-conectar-peça-pro-oobliterated-fazer-por-você-no-pc) no chat do Oobliterated (OpenCode) — ele configura tudo e te diz o endereço e o código.
 3. Digite o **código de pareamento** exibido no terminal do PC.
 3. Pronto: você já está no app. Para instalar: menu **⋮ → Instalar app / Adicionar à tela inicial** — ou use o APK de [`dist/`](dist/) (instale e abra; se o IP do PC não for o padrão do APK, informe o endereço na tela de erro).
 

@@ -959,51 +959,6 @@ select.inp option { background: #15151b; color: #f5f5f7; }
 .pair-foot { margin-top: auto; padding-top: 22px; font-size: 11px; color: var(--faint); letter-spacing: 0.03em; display: flex; align-items: center; gap: 6px; }
 .pair-foot .ic { width: 12px; height: 12px; }
 
-/* ============ Pedido pronto pro Oobliterated (quando não consegue conectar) ============ */
-.agent-help {
-  width: 100%; max-width: 360px; text-align: left; margin: 16px auto 0; padding: 14px;
-  border-radius: 18px; border: 1px solid var(--line-2);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.025));
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-.agent-help.is-in-details { margin: 0; max-width: none; padding: 12px 14px 14px; border: 0; border-radius: 0 0 18px 18px; background: transparent; box-shadow: none; }
-.agent-help-title { display: flex; align-items: center; gap: 7px; font-size: 13.4px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
-.agent-help-title .ic { color: var(--silver); }
-.agent-help-lead { margin: 6px 0 0; font-size: 12.3px; line-height: 1.45; color: var(--muted); }
-.agent-help-prompt {
-  margin: 10px 0 0; padding: 10px 11px; border-radius: 12px; border: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.38); color: var(--text-2);
-  font-family: var(--mono); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere;
-  user-select: text; -webkit-user-select: text;
-}
-.agent-help-prompt.is-selected { border-color: rgba(96, 165, 250, 0.55); background: rgba(96, 165, 250, 0.12); color: var(--text); }
-.agent-help-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.agent-help-copy { min-height: 40px; }
-.agent-help-copy.copied { color: #a7f3d0; border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); }
-.empty .agent-help { width: 100%; max-width: 340px; margin-top: 18px; }
-.empty .agent-help p { max-width: none; }
-.pair-help {
-  width: 100%; max-width: 372px; margin-top: 12px; text-align: left;
-  border-radius: 18px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.035);
-  animation: fadeUp 0.55s 0.13s var(--ease) both;
-}
-.pair-help > summary {
-  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px;
-  padding: 10px 12px; list-style: none; cursor: pointer; text-align: center;
-  color: var(--text-2); font-size: 12px; font-weight: 650; line-height: 1.3;
-}
-.pair-help > summary::-webkit-details-marker { display: none; }
-.pair-help > summary::after {
-  content: "+"; display: inline-grid; place-items: center; flex: none;
-  width: 18px; height: 18px; border-radius: 6px; border: 1px solid var(--line-2);
-  font-size: 13px; line-height: 1; color: var(--silver);
-}
-.pair-help[open] > summary { color: var(--text); border-bottom: 1px solid var(--line); }
-.pair-help.home-help { max-width: none; margin: 8px 0 2px; background: rgba(255, 255, 255, 0.03); }
-.pair-help.home-help > summary { justify-content: space-between; text-align: left; min-height: 44px; padding: 8px 12px 8px 14px; font-size: 12.2px; }
-.pair-help.home-help .agent-help.is-in-details { padding: 12px 12px 12px; }
-.pair-help[open] > summary::after { content: "−"; }
-
 /* ============ Toasts ============ */
 .toast-root { position: absolute; left: 0; right: 0; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px; pointer-events: none; }
 .toast-root.over-sheet { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
