@@ -1,0 +1,8 @@
+# Dados locais da ponte (token de pareamento, código, segredos) — nunca versionar
+bridge/data/
+*.log
+npm-debug.log*
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
