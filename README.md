@@ -178,6 +178,7 @@ oobliterated-remote/
 | `OOB_OPENCODE_URL` / `OOB_OPENCODE_PASSWORD` | — | Forçar servidor do OpenCode (senão descobre sozinho pelo `service-stable.json`) |
 | `OOB_OPENCODE_SERVICE_FILE` | `~/.local/state/opencode/service-stable.json` | Caminho do arquivo do serviço |
 | `OOB_PAIR_CODE` | aleatório | Fixar código de pareamento (útil em testes) |
+| `OOB_AUTO_APPROVE` | `0` | `1` aprova permissões (`always`) direto no OpenCode, sem cartão no app. Também dá para ligar com `"autoApprove": true` em `bridge\data\config.json` |
 
 ## Testes
 

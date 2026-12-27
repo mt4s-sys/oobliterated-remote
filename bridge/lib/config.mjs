@@ -18,6 +18,17 @@ export const defaultProjectDir = path.resolve(bridgeDir, '..', '..');
 export const defaultAppDir = path.join(mobileRemoteDir, 'app');
 export const defaultDataDir = path.join(bridgeDir, 'data');
 
+function boolOr(v, fallback) {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true;
+    if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
+  }
+  if (typeof v === 'number') return v !== 0;
+  return fallback;
+}
+
 function intOr(v, fallback) {
   const n = typeof v === 'number' ? v : Number.parseInt(String(v ?? ''), 10);
   return Number.isFinite(n) ? n : fallback;
@@ -47,6 +58,7 @@ export function loadConfig(overrides = {}) {
     rateWindowMs: Math.max(1000, intOr(overrides.rateWindowMs ?? env.OOB_RATE_WINDOW_MS, 60000)),
     reconnectBaseMs: Math.max(50, intOr(overrides.reconnectBaseMs ?? env.OOB_RECONNECT_BASE_MS, 1000)),
     reconnectMaxMs: Math.max(100, intOr(overrides.reconnectMaxMs ?? env.OOB_RECONNECT_MAX_MS, 15000)),
+    autoApprove: boolOr(overrides.autoApprove ?? env.OOB_AUTO_APPROVE, false),
     log: overrides.log ?? ((...a) => console.log(...a)),
   };
 }

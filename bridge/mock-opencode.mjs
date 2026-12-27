@@ -127,6 +127,7 @@ export function createMockOpenCode(options = {}) {
     running: new Set(),
     runs: new Map(),
     queues: new Map(),
+    steers: new Map(),
     sseClients: new Set(),
     demoTimers: new Set(),
     eventCount: 0,
@@ -413,6 +414,14 @@ export function createMockOpenCode(options = {}) {
     else if (outcome === 'interrupted') emitSession('session.execution.interrupted', session, { sessionID: sid });
     else emitSession('session.execution.failed', session, { sessionID: sid, error });
     emitSession('session.idle', session, { sessionID: sid });
+    const st = state.steers.get(sid);
+    if (st && st.length) {
+      const next = st.shift();
+      if (next) {
+        startRun(session, next.text, { userMessageAdded: true });
+        return;
+      }
+    }
     const q = state.queues.get(sid);
     if (q && q.length) {
       const next = q.shift();
@@ -479,6 +488,7 @@ export function createMockOpenCode(options = {}) {
       /* ignore */
     }
     state.queues.delete(sid);
+    state.steers.delete(sid);
     finishRun(session, run, { outcome: 'interrupted' });
     return true;
   }
@@ -1412,11 +1422,18 @@ export function createMockOpenCode(options = {}) {
             const q = state.queues.get(sid) ?? [];
             q.push({ text });
             state.queues.set(sid, q);
-            emitSession('session.inbox.enqueued', session, { sessionID: sid, id: inbox.id });
+            emitSession('session.inbox.enqueued', session, { sessionID: sid, id: inbox.id, delivery: 'queue' });
             sendJson(res, 200, { data: inbox });
             return;
           }
-          interruptSession(session);
+          // steer (ou padrão) com a sessão rodando: entra na próxima etapa, sem interromper a atual.
+          addMessage(session, { id: inbox.id, time: { created: nowMs() }, text, type: 'user' });
+          const st = state.steers.get(sid) ?? [];
+          st.push({ text });
+          state.steers.set(sid, st);
+          emitSession('session.inbox.enqueued', session, { sessionID: sid, id: inbox.id, delivery: 'steer' });
+          sendJson(res, 200, { data: inbox });
+          return;
         }
         startRun(session, text);
         sendJson(res, 200, { data: inbox });

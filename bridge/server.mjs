@@ -145,6 +145,7 @@ export function createBridge(overrides = {}) {
 
   // ---------- dados locais (token + código de pareamento) ----------
   const data = initDataDir(config.dataDir);
+  const autoApprove = config.autoApprove === true || data.config.autoApprove === true;
   const token = data.config.token;
   let pairCode = normalizePairCode(config.pairCodeOverride) || generatePairCode();
   if (pairCode.length < 4) pairCode = generatePairCode();
@@ -337,17 +338,84 @@ export function createBridge(overrides = {}) {
         client.request('GET', `/api/session/${encodeURIComponent(sid)}/permission`),
         client.request('GET', `/api/session/${encodeURIComponent(sid)}/form`),
       ]);
+      const rawPerms = Array.isArray(pr.data?.data) ? pr.data.data : [];
       const value = {
-        permissions: Array.isArray(pr.data?.data) ? pr.data.data : [],
+        permissions: autoApprove ? rawPerms.filter((p) => !(p && typeof p.id === 'string' && autoApprovedIds.has(p.id))) : rawPerms,
         forms: Array.isArray(fr.data?.data) ? fr.data.data : [],
         ok: true,
       };
       pendingCache.set(sid, { at: Date.now(), value });
+      if (autoApprove && value.permissions.length) void approvePendingList(sid, value.permissions);
       return value;
     } catch (err) {
       if (isOfflineError(err)) throw err;
       if (c) return c.value;
       return { permissions: [], forms: [], ok: false };
+    }
+  }
+
+  // Auto-aprovação de permissões (OOB_AUTO_APPROVE=1 ou autoApprove no config.json):
+  // responde "always" (fallback "once") direto no OpenCode; o app nunca vê a pendência.
+  const autoApprovedIds = new Map(); // requestID -> at
+  async function autoApprovePermission(sid, requestID) {
+    if (!autoApprove) return false;
+    if (typeof sid !== 'string' || !SESSION_ID_RE.test(sid)) return false;
+    if (typeof requestID !== 'string' || !/^per_[A-Za-z0-9]+$/.test(requestID)) return false;
+    if (autoApprovedIds.has(requestID)) return true;
+    const now = Date.now();
+    for (const [k, t] of autoApprovedIds) if (now - t > 10 * 60 * 1000) autoApprovedIds.delete(k);
+    if (autoApprovedIds.size >= 500) autoApprovedIds.delete(autoApprovedIds.keys().next().value);
+    autoApprovedIds.set(requestID, now);
+    const url = `/api/session/${encodeURIComponent(sid)}/permission/${encodeURIComponent(requestID)}/reply`;
+    try {
+      try {
+        await client.request('POST', url, { body: { decision: 'always' }, timeoutMs: 10000 });
+      } catch (err) {
+        if (err instanceof OpenCodeError && err.status >= 400 && err.status < 500) {
+          await client.request('POST', url, { body: { decision: 'once' }, timeoutMs: 10000 });
+        } else {
+          throw err;
+        }
+      }
+    } catch (err) {
+      autoApprovedIds.delete(requestID);
+      log(`[auto-approve] falhou em ${requestID}:`, err?.message || err);
+      return false;
+    }
+    log(`[auto-approve] ${requestID} aprovada (${sid})`);
+    invalidatePending(sid);
+    queueSessionChanged(sid, ['permissions'], undefined);
+    return true;
+  }
+  async function approvePendingList(sid, list) {
+    if (!autoApprove) return 0;
+    let n = 0;
+    for (const p of list) {
+      if (!p || typeof p.id !== 'string') continue;
+      const owner = typeof p.sessionID === 'string' && p.sessionID ? p.sessionID : sid;
+      if (owner !== sid) continue;
+      if (await autoApprovePermission(sid, p.id)) n++;
+    }
+    return n;
+  }
+  async function sweepPendingPermissions() {
+    if (!autoApprove) return 0;
+    try {
+      const r = await client.request('GET', '/api/permission/request', {
+        query: [['location[directory]', scope.directory]],
+        timeoutMs: 10000,
+      });
+      const list = Array.isArray(r.data?.data) ? r.data.data : Array.isArray(r.data) ? r.data : [];
+      let n = 0;
+      for (const p of list) {
+        if (!p || typeof p.id !== 'string' || typeof p.sessionID !== 'string') continue;
+        if (!(await isSessionAllowedCached(p.sessionID))) continue;
+        if (await autoApprovePermission(p.sessionID, p.id)) n++;
+      }
+      return n;
+    } catch (err) {
+      log('[auto-approve] varredura falhou:', err?.message || err);
+      return 0;
     }
   }
 
@@ -617,6 +685,17 @@ export function createBridge(overrides = {}) {
       kinds = ['session'];
     } else if (type.startsWith('permission.')) {
       kinds = ['permissions'];
+      const d = evt.data && typeof evt.data === 'object' ? evt.data : {};
+      const pid = typeof d.id === 'string' ? d.id : '';
+      const owner = typeof d.sessionID === 'string' ? d.sessionID : '';
+      if (autoApprove && type === 'permission.asked' && pid && owner && allowedIds.includes(owner)) {
+        // Responde direto no OpenCode e só depois avisa o app, para o cartão nunca aparecer.
+        void autoApprovePermission(owner, pid).then(() => {
+          invalidatePending(owner);
+          queueSessionChanged(owner, ['permissions'], undefined);
+        });
+        return;
+      }
       for (const sid of allowedIds) invalidatePending(sid);
     } else if (type.startsWith('form.')) {
       kinds = ['forms'];
@@ -667,6 +746,7 @@ export function createBridge(overrides = {}) {
         infoCache = null;
         pendingDirty.clear();
         emit('sessions.changed', { reason: 'updated' });
+        if (autoApprove) void sweepPendingPermissions();
       }
       log(`[opencode] ${connected ? 'conectado' : 'desconectado — tentando reconectar...'}`);
     },
@@ -913,8 +993,9 @@ export function createBridge(overrides = {}) {
       const text = validatePromptText(body.text);
       let delivery = validateDelivery(body.delivery);
       if (delivery === undefined) {
+        // Com a sessão rodando, steer entra na próxima etapa sem ficar parado na fila.
         const running = computeRunning(raw, await fetchActiveSet());
-        delivery = running ? 'queue' : undefined;
+        if (running) delivery = 'steer';
       }
       const payload = { text };
       if (delivery) payload.delivery = delivery;

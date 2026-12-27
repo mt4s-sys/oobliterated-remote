@@ -118,8 +118,9 @@ test('app.js: só fala com a própria origem e cobre todas as rotas do protocolo
   assert.ok(!/\bEventSource\b/.test(js), 'usar fetch+SSE com Bearer, não EventSource');
   assert.ok(js.includes('Authorization'), 'faltou header Authorization');
   assert.ok(js.includes('text/event-stream'), 'faltou Accept do SSE');
-  assert.ok(js.includes('delivery'), 'faltou delivery (queue/steer)');
-  assert.ok(js.includes("'queue'"), 'faltou delivery queue');
+  assert.ok(js.includes('delivery'), 'faltou delivery (steer)');
+  assert.ok(js.includes("'steer'"), 'faltou delivery steer');
+  assert.ok(!js.includes("'queue'"), 'não usar delivery queue: mensagens com a sessão rodando vão como steer');
 });
 
 test('segurança: sem innerHTML/eval/document.write no app', () => {

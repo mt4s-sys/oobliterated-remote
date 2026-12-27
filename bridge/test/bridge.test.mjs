@@ -931,7 +931,7 @@ test('modelo, agente, interrupção, compactação e fork', async () => {
   }
 });
 
-test('POST /api/sessions/:id/prompt: validação, steer, queue e fila automática (mock lento)', async () => {
+test('POST /api/sessions/:id/prompt: validação, queue, steer automático com a sessão rodando (mock lento)', async () => {
   // Mock lento o bastante para observar a sessão rodando e enfileirar mensagens no meio da execução.
   await withMockBridge(
     { mockOptions: { fast: false, timing: { delta: 16, step: 24 } }, bridgeOptions: { throttleMs: 40 } },
@@ -976,43 +976,47 @@ test('POST /api/sessions/:id/prompt: validação, steer, queue e fila automátic
       assert.equal((await a('/api/sessions')).json.sessions.find((x) => x.id === s.id).running, true);
       assert.equal((await a(`/api/sessions/${s.id}`)).json.session.running, true);
 
-      // delivery:"queue" → entra na fila sem interromper a execução atual
+      // delivery:"queue" → fica na fila sem interromper a execução atual
       const q1 = await a(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'segundo (na fila)', delivery: 'queue' } });
       assert.equal(q1.status, 200, q1.text);
-      // sem delivery com a sessão rodando → a ponte envia delivery:"queue" automaticamente
-      const q2 = await a(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'terceiro (auto queue)' } });
+      // sem delivery com a sessão rodando → a ponte envia delivery:"steer" automaticamente
+      const q2 = await a(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'terceiro (auto steer)' } });
       assert.equal(q2.status, 200, q2.text);
       const during = await msgs();
-      assert.equal(during.running, true, 'enfileirar não pode interromper a execução atual');
+      assert.equal(during.running, true, 'steer/queue não podem interromper a execução atual');
       assert.ok(during.messages.some((m) => m.type === 'user' && m.text === 'primeiro [longo]'));
       assert.ok(during.messages.some((m) => m.type === 'user' && m.text === 'segundo (na fila)'));
-      assert.ok(during.messages.some((m) => m.type === 'user' && m.text === 'terceiro (auto queue)'));
+      assert.ok(during.messages.some((m) => m.type === 'user' && m.text === 'terceiro (auto steer)'));
 
-      // fila drena: 4 execuções concluídas (ok + primeiro + segundo + terceiro), nenhuma interrompida
+      // drena em ordem: 4 execuções concluídas (ok + primeiro + terceiro steer + segundo queue), nenhuma interrompida
       await until(async () => {
         const m = await msgs();
         return m.running === false && idles(m).filter((x) => x.outcome === 'succeeded').length === 4 && m.messages.filter((x) => x.type === 'user').length === 4;
-      }, { timeout: 12000, label: 'fila drenar (4 execuções concluídas)' });
+      }, { timeout: 12000, label: 'steer/queue drenarem (4 execuções concluídas)' });
       const drained = await msgs();
-      assert.equal(idles(drained).filter((x) => x.outcome === 'interrupted').length, 0, 'queue não pode interromper execuções');
+      assert.equal(idles(drained).filter((x) => x.outcome === 'interrupted').length, 0, 'steer/queue não podem interromper execuções');
       // cada execução produz resposta do assistente
       const answered = drained.messages.filter((x) => x.type === 'assistant');
       assert.ok(answered.length >= 4, `esperava >= 4 mensagens de assistente, veio ${answered.length}`);
 
-      // steer no meio: interrompe a atual e começa outra na hora
+      // steer no meio: entra na próxima etapa sem interromper a execução atual
       const st1 = await a(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'quinto [longo]' } });
       assert.equal(st1.status, 200, st1.text);
       await until(async () => (await msgs()).running === true, { timeout: 3000, interval: 10, label: 'ficar running (steer)' });
       const st2 = await a(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'sexto (steer)', delivery: 'steer' } });
       assert.equal(st2.status, 200, st2.text);
+      const mid = await msgs();
+      assert.equal(mid.running, true, 'steer não pode derrubar a execução atual');
+      assert.ok(mid.messages.some((m) => m.type === 'user' && m.text === 'sexto (steer)'), 'steer aparece nas mensagens na hora');
       await until(async () => {
         const m = await msgs();
-        return m.running === false && idles(m).some((x) => x.outcome === 'interrupted') && idles(m).filter((x) => x.outcome === 'succeeded').length >= 5;
-      }, { timeout: 12000, label: 'steer interromper e concluir' });
+        return m.running === false && idles(m).filter((x) => x.outcome === 'succeeded').length >= 6;
+      }, { timeout: 12000, label: 'steer concluir sem interromper' });
       const finalMsgs = (await msgs()).messages;
+      assert.equal(idles({ messages: finalMsgs }).filter((x) => x.outcome === 'interrupted').length, 0);
       assert.ok(finalMsgs.some((m) => m.type === 'user' && m.text === 'sexto (steer)'));
       // depois do steer também veio resposta nova do assistente
-      assert.ok(finalMsgs.filter((x) => x.type === 'assistant').length >= 5);
+      assert.ok(finalMsgs.filter((x) => x.type === 'assistant').length >= 6);
       assert.equal(finalMsgs.filter((x) => x.type === 'user').length, 6);
 
       // limpeza
@@ -1356,6 +1360,29 @@ test('permissões: GET normalizado, reply once/always/reject, validação e remo
   } finally {
     await mockDeleteSession(s);
   }
+});
+
+test('auto-aprovação (autoApprove): permission.asked é respondido com always direto no OpenCode e nunca aparece no app', async () => {
+  await withMockBridge({ bridgeOptions: { autoApprove: true } }, async ({ api: a, mock, mockCall: mc }) => {
+    const s = (await a('/api/sessions', { method: 'POST', body: { title: 'Auto' } })).json.session;
+    const perm = { id: 'per_auto1', sessionID: s.id, action: 'bash', resources: ['rm -rf dist'], save: [], metadata: {}, message: 'Rodar comando?' };
+    mock.state.permissions.set(s.id, [perm]);
+    const em = await mc('POST', '/__mock/emit', { type: 'permission.asked', data: perm, location: { directory: PROJECT_DIR } });
+    assert.equal(em.status, 200, em.text);
+    await until(() => mock.state.lastPermissionReply && mock.state.lastPermissionReply.requestID === 'per_auto1', { timeout: 4000, label: 'auto-approve responder always' });
+    assert.equal(mock.state.lastPermissionReply.decision, 'always');
+    assert.equal(mock.state.lastPermissionReply.sessionID, s.id);
+    await until(() => (mock.state.permissions.get(s.id) || []).length === 0, { timeout: 2000, label: 'permissão removida do OpenCode' });
+    const p = await a(`/api/sessions/${s.id}/permissions`);
+    assert.equal(p.status, 200, p.text);
+    assert.deepEqual(p.json.permissions, []);
+    const det = await a(`/api/sessions/${s.id}`);
+    assert.equal(det.json.session.pendingPermissions, 0);
+    assert.equal(det.json.session.attention, false);
+    // o app não recebeu pedido de permissão no SSE: nenhum evento com kinds incluindo "permissions" e attention=true
+    const boot = await a('/api/bootstrap');
+    assert.ok(!boot.json.pending.permissions.some((x) => x.id === 'per_auto1'));
+  });
 });
 
 test('formulários: GET normalizado, reply com answer repassado, validação e remoção da pendência', async () => {

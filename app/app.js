@@ -61,6 +61,61 @@
     if (node) node.replaceChildren();
     return node;
   }
+  let reducedMotionQuery = null;
+  try {
+    reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  } catch {
+    reducedMotionQuery = null;
+  }
+  function reducedMotion() {
+    return !!(reducedMotionQuery && reducedMotionQuery.matches);
+  }
+  // Anima só entradas genuinamente novas; nós reaproveitados nunca reiniciam a animação.
+  function animateEnter(node, delayMs = 0) {
+    if (!node || reducedMotion()) return;
+    node.classList.remove('enter');
+    void node.offsetWidth;
+    node.style.animationDelay = delayMs > 0 ? delayMs + 'ms' : '';
+    node.classList.add('enter');
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      node.classList.remove('enter');
+      node.style.animationDelay = '';
+    };
+    node.addEventListener('animationend', finish, { once: true });
+    window.setTimeout(finish, delayMs + 420);
+  }
+  // Re-toca uma animação de expansão só quando o usuário abre o bloco; nunca em rebuild automático.
+  function replayOpening(node) {
+    if (!node || reducedMotion()) return;
+    node.classList.remove('opening');
+    void node.offsetWidth;
+    node.classList.add('opening');
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      node.classList.remove('opening');
+    };
+    node.addEventListener('animationend', finish, { once: true });
+    window.setTimeout(finish, 320);
+  }
+  // Reconcilia filhos por identidade: remove só o que saiu e move/insere só o que mudou de lugar.
+  function reconcileChildren(parent, desired) {
+    if (!parent) return;
+    const keep = new Set(desired);
+    for (let n = parent.firstChild; n;) {
+      const next = n.nextSibling;
+      if (!keep.has(n)) n.remove();
+      n = next;
+    }
+    for (let i = 0; i < desired.length; i++) {
+      const node = desired[i];
+      if (node && parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
+    }
+  }
   function safeStorageGet(store, key) {
     try {
       return store.getItem(key);
@@ -1359,6 +1414,9 @@
   function renderConnPill(node) {
     if (!node) return;
     const info = connPillInfo();
+    const sig = info.kind + '|' + info.label;
+    if (node._pillSig === sig) return;
+    node._pillSig = sig;
     clear(node);
     node.className = 'pill ' + info.kind;
     node.appendChild(el('span', 'dot'));
@@ -1379,8 +1437,8 @@
     }
     return null;
   }
-  function buildConnBanner() {
-    const info = bannerInfo();
+  function buildConnBanner(infoOverride) {
+    const info = infoOverride === undefined ? bannerInfo() : infoOverride;
     if (!info) return null;
     const banner = el('div', 'banner ' + info.kind);
     banner.setAttribute('role', 'status');
@@ -1396,6 +1454,33 @@
       banner.appendChild(btn);
     }
     return banner;
+  }
+  function connBannerSig(info) {
+    if (!info) return '';
+    return [info.kind || '', info.icon || '', info.spin ? 1 : 0, info.retry ? 1 : 0, info.text || ''].join('|');
+  }
+  function syncConnBanner(parent, { prepend = false } = {}) {
+    if (!parent) return null;
+    const info = bannerInfo();
+    const sig = connBannerSig(info);
+    const prev = parent._connBanner || null;
+    const attached = prev && prev.node.parentNode === parent;
+    if (!sig) {
+      if (attached) prev.node.remove();
+      parent._connBanner = null;
+      return null;
+    }
+    if (prev && attached && prev.sig === sig) {
+      if (prepend && parent.firstChild !== prev.node) parent.insertBefore(prev.node, parent.firstChild);
+      return prev.node;
+    }
+    if (attached) prev.node.remove();
+    const node = buildConnBanner(info);
+    parent._connBanner = { sig, node };
+    animateEnter(node);
+    if (prepend) parent.insertBefore(node, parent.firstChild);
+    else parent.appendChild(node);
+    return node;
   }
   function retryNow() {
     if (state.token) {
@@ -1423,14 +1508,14 @@
   function updateNav() {
     const nav = $('#nav');
     if (!nav) return;
-    if (!state.token || state.route.name === 'chat' || state.route.name === 'pair') {
-      nav.hidden = true;
-      clear(nav);
-      return;
-    }
-    nav.hidden = false;
+    const hidden = !state.token || state.route.name === 'chat' || state.route.name === 'pair';
+    const badge = hidden ? 0 : pendingCountOf();
+    const sig = [hidden ? 1 : 0, hidden ? '' : state.route.name, badge].join('|');
+    if (nav._navSig === sig) return;
+    nav._navSig = sig;
+    nav.hidden = hidden;
     clear(nav);
-    const badge = pendingCountOf();
+    if (hidden) return;
     const items = [
       { name: 'home', hash: '#/', label: 'Sessões', icon: 'chat' },
       { name: 'activity', hash: '#/activity', label: 'Atividade', icon: 'inbox', badge },
@@ -1736,7 +1821,6 @@
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.setAttribute('aria-label', `${s.title} — ${statusLabelOf(s)}`);
-    card.style.animationDelay = Math.min(0, 0) + 's';
 
     const top = el('div', 'card-top');
     const orb = el('span', 'orb ' + (st === 'running' ? 'running' : st === 'attention' ? 'attention' : st === 'archived' ? 'archived' : 'idle'));
@@ -1903,83 +1987,126 @@
       });
     };
 
+    let chipEls = null;
+    const cardCache = new Map();
+    let listWrap = null;
+    let stateNode = null;
     function renderChips() {
       const counts = homeFilterCounts();
-      clear(chips);
-      const defs = [
-        { id: 'all', label: 'Todas', count: counts.all },
-        { id: 'running', label: 'Trabalhando', count: counts.running, dot: 'green' },
-        { id: 'attention', label: 'Atenção', count: counts.attention, dot: 'amber' },
-        { id: 'archived', label: 'Arquivadas', count: counts.archived },
-      ];
-      for (const d of defs) {
-        const b = el('button', 'chip');
-        b.type = 'button';
-        b.setAttribute('aria-pressed', state.homeFilter === d.id ? 'true' : 'false');
-        if (d.dot) b.appendChild(el('span', 'chip-dot ' + d.dot));
-        b.appendChild(el('span', '', d.label));
-        b.appendChild(el('span', 'chip-n', String(d.count)));
-        b.addEventListener('click', () => {
-          state.homeFilter = d.id;
-          renderChips();
-          renderList();
-        });
-        chips.appendChild(b);
+      if (!chipEls) {
+        chipEls = [];
+        const defs = [
+          { id: 'all', label: 'Todas', count: 'all' },
+          { id: 'running', label: 'Trabalhando', count: 'running', dot: 'green' },
+          { id: 'attention', label: 'Atenção', count: 'attention', dot: 'amber' },
+          { id: 'archived', label: 'Arquivadas', count: 'archived' },
+        ];
+        for (const d of defs) {
+          const b = el('button', 'chip');
+          b.type = 'button';
+          if (d.dot) b.appendChild(el('span', 'chip-dot ' + d.dot));
+          b.appendChild(el('span', '', d.label));
+          const num = el('span', 'chip-n', '0');
+          b.appendChild(num);
+          b.addEventListener('click', () => {
+            state.homeFilter = d.id;
+            renderChips();
+            renderList();
+          });
+          chips.appendChild(b);
+          chipEls.push({ def: d, btn: b, num });
+        }
+      }
+      for (const c of chipEls) {
+        c.btn.setAttribute('aria-pressed', state.homeFilter === c.def.id ? 'true' : 'false');
+        c.num.textContent = String(counts[c.def.count]);
       }
     }
 
+    function sessionCardSig(s) {
+      const modelName = s.model && (s.model.name || s.model.id) ? s.model.name || s.model.id : '';
+      const when = s.updatedAt || s.createdAt;
+      return [
+        s.id, s.title || '', s.running ? 1 : 0, sessionIsAttention(s) ? 1 : 0,
+        Number(s.pendingPermissions) || 0, Number(s.pendingForms) || 0,
+        s.archived ? 1 : 0, s.parentID || '', s.agent || '', modelName,
+        totalTokens(s.tokens), fmtCost(s.cost) || '', when ? relTime(when) : '',
+      ].join('|');
+    }
+
+    function showStateNode(sig, build) {
+      if (!stateNode || stateNode.sig !== sig) stateNode = { sig, node: build() };
+      reconcileChildren(listSlot, [stateNode.node]);
+    }
+
     function renderList() {
-      clear(listSlot);
-      clear(bannerSlot);
-      const banner = buildConnBanner();
-      if (banner) bannerSlot.appendChild(banner);
+      syncConnBanner(bannerSlot);
       const counts = homeFilterCounts();
       h1Count.textContent = state.homeFilter === 'archived' ? String(counts.archived) : state.homeFilter === 'all' ? String(counts.all) : state.homeFilter === 'running' ? String(counts.running) : String(counts.attention);
       sub.textContent = state.projectLabel ? `Projeto ${state.projectLabel} · OpenCode no seu PC.` : 'Acompanhe e controle o OpenCode do seu PC.';
 
       if (state.initialLoading && !state.sessions.length && !state.archived.length) {
-        listSlot.appendChild(buildHomeSkeleton());
+        showStateNode('skel', buildHomeSkeleton);
         return;
       }
       if (!state.bootstrapLoaded && state.stale) {
-        const em = el('div', 'empty error-state');
-        const emIco = el('div', 'empty-ico');
-        emIco.appendChild(icon('wifi-off', 'ic-xl'));
-        em.append(emIco, el('h2', '', 'Não foi possível falar com a ponte'), el('p', '', state.syncError || 'Confira se o PC está ligado, na mesma rede, e se a ponte está rodando.'));
-        const btn = el('button', 'btn btn-primary');
-        btn.type = 'button';
-        btn.append(icon('refresh', 'ic-md'), el('span', '', 'Tentar de novo'));
-        btn.addEventListener('click', retryNow);
-        em.appendChild(btn);
-        listSlot.appendChild(em);
+        showStateNode('error|' + (state.syncError || ''), () => {
+          const em = el('div', 'empty error-state');
+          const emIco = el('div', 'empty-ico');
+          emIco.appendChild(icon('wifi-off', 'ic-xl'));
+          em.append(emIco, el('h2', '', 'Não foi possível falar com a ponte'), el('p', '', state.syncError || 'Confira se o PC está ligado, na mesma rede, e se a ponte está rodando.'));
+          const btn = el('button', 'btn btn-primary');
+          btn.type = 'button';
+          btn.append(icon('refresh', 'ic-md'), el('span', '', 'Tentar de novo'));
+          btn.addEventListener('click', retryNow);
+          em.appendChild(btn);
+          return em;
+        });
         return;
       }
       const list = homeFilteredList();
       if (!list.length) {
         const cfg = homeEmptyState();
-        const em = el('div', 'empty');
-        em.appendChild(buildEmptyArt(cfg.icon));
-        em.append(el('h2', '', cfg.title), el('p', '', cfg.desc));
-        if (cfg.action) {
-          const btn = el('button', 'btn ' + (cfg.action.primary ? 'btn-primary' : 'btn-ghost'));
-          btn.type = 'button';
-          btn.appendChild(icon(cfg.action.icon, 'ic-sm'));
-          btn.appendChild(el('span', '', cfg.action.label));
-          btn.addEventListener('click', cfg.action.fn);
-          em.appendChild(btn);
-        }
-        listSlot.appendChild(em);
+        const sig = ['empty', cfg.icon, cfg.title, cfg.desc, state.homeFilter, state.homeSearch, state.projectLabel, cfg.action ? cfg.action.label : ''].join('|');
+        showStateNode(sig, () => {
+          const em = el('div', 'empty');
+          em.appendChild(buildEmptyArt(cfg.icon));
+          em.append(el('h2', '', cfg.title), el('p', '', cfg.desc));
+          if (cfg.action) {
+            const btn = el('button', 'btn ' + (cfg.action.primary ? 'btn-primary' : 'btn-ghost'));
+            btn.type = 'button';
+            btn.appendChild(icon(cfg.action.icon, 'ic-sm'));
+            btn.appendChild(el('span', '', cfg.action.label));
+            btn.addEventListener('click', cfg.action.fn);
+            em.appendChild(btn);
+          }
+          return em;
+        });
         return;
       }
-      const listEl = el('div', 'session-list');
+      stateNode = null;
+      const aliveIds = new Set();
+      for (const s of [...asArray(state.sessions), ...asArray(state.archived)]) if (s && s.id) aliveIds.add(s.id);
+      for (const id of [...cardCache.keys()]) if (!aliveIds.has(id)) cardCache.delete(id);
+      if (!listWrap) listWrap = el('div', 'session-list');
+      const desired = [];
       let i = 0;
       for (const s of list) {
-        const card = buildSessionCard(s);
-        card.style.animationDelay = Math.min(i, 8) * 24 + 'ms';
-        listEl.appendChild(card);
+        if (!s || !s.id) continue;
+        const sig = sessionCardSig(s);
+        const prev = cardCache.get(s.id);
+        let entry = prev;
+        if (!entry || entry.sig !== sig) {
+          const node = buildSessionCard(s);
+          entry = { sig, node };
+          cardCache.set(s.id, entry);
+          if (!prev) animateEnter(node, Math.min(i, 8) * 24);
+        }
+        desired.push(entry.node);
         i++;
       }
-      listSlot.appendChild(listEl);
+      reconcileChildren(listWrap, desired);
+      reconcileChildren(listSlot, [listWrap]);
     }
 
     function update() {
@@ -1991,10 +2118,8 @@
     }
     function onConn() {
       renderConnPill(pill);
-      clear(bannerSlot);
-      const banner = buildConnBanner();
-      if (banner) bannerSlot.prepend(banner);
-      else if (state.route.name === 'home') renderList();
+      const banner = syncConnBanner(bannerSlot);
+      if (!banner) renderList();
     }
     searchInput.value = state.homeSearch;
     searchInput.addEventListener('input', () => {
@@ -2234,7 +2359,7 @@
     pendingSlot.setAttribute('aria-label', 'Pendências desta sessão');
     const qhint = el('div', 'queue-hint');
     qhint.hidden = true;
-    qhint.append(icon('clock'), el('span', '', 'Em execução — novas mensagens entram na fila'));
+    qhint.append(icon('zap'), el('span', '', 'Em execução — sua mensagem entra na próxima etapa'));
     const composer = el('div', 'composer');
     const ta = el('textarea');
     attrs(ta, {
@@ -2299,6 +2424,9 @@
       toolOpen: new Map(),
       nodeCache: new Map(),
       formInstances: new Map(),
+      pendingCache: new Map(),
+      olderRowCache: null,
+      thinkingNode: null,
       els: { top, head, titleEl, subDot, subText, subStatus, progress, scroll, msgList, jumpBtn, jumpCount, dock, pendingSlot, qhint, composer, ta, sendBtn, stopBtn, backBtn, menuBtn },
     };
     state.chat = chat;
@@ -2347,18 +2475,28 @@
       const h = Math.min(Math.max(ta.scrollHeight, 22), 132);
       ta.style.height = h + 'px';
     }
+    let stopIconSig = '';
+    let sendIconSig = '';
     function renderComposerState() {
       const running = chat.running;
       stopBtn.hidden = !running;
       stopBtn.disabled = chat.interrupting;
-      clear(stopBtn);
-      stopBtn.appendChild(chat.interrupting ? spinner('sm') : icon('stop'));
+      const stopIcon = chat.interrupting ? 'spin' : 'stop';
+      if (stopIconSig !== stopIcon) {
+        stopIconSig = stopIcon;
+        clear(stopBtn);
+        stopBtn.appendChild(chat.interrupting ? spinner('sm') : icon('stop'));
+      }
       stopBtn.setAttribute('aria-label', chat.interrupting ? 'Parando…' : 'Parar execução');
       const hasText = chat.draft.trim().length > 0;
       sendBtn.disabled = !hasText || chat.sending || chat.notFound;
-      sendBtn.setAttribute('aria-label', running ? 'Enfileirar mensagem' : 'Enviar mensagem');
-      clear(sendBtn);
-      sendBtn.appendChild(chat.sending ? spinner('dark sm') : icon(running ? 'clock' : 'send'));
+      sendBtn.setAttribute('aria-label', running ? 'Enviar agora (entra na próxima etapa)' : 'Enviar mensagem');
+      const sendIcon = chat.sending ? 'spin' : running ? 'clock' : 'send';
+      if (sendIconSig !== sendIcon) {
+        sendIconSig = sendIcon;
+        clear(sendBtn);
+        sendBtn.appendChild(chat.sending ? spinner('dark sm') : icon(running ? 'clock' : 'send'));
+      }
       sendBtn.style.background = running && hasText ? 'linear-gradient(180deg, #fde68a, #fbbf24 55%, #e59a0c)' : '';
       qhint.hidden = !running;
       composer.classList.toggle('is-running', running);
@@ -2383,35 +2521,64 @@
       const shouldBottom = !!opts.instantBottom || chat.forceBottom || chat.keepAnchor === null && prevBottom;
       chat.forceBottom = false;
 
-      clear(msgList);
+      const desired = [];
+      const hasContent = chat.messages.length > 0 || chat.local.length > 0 || chat.running;
       if (chat.notFound) {
         chat.nodeCache.clear();
-        msgList.appendChild(buildChatNotFound());
+        chat.olderRowCache = null;
+        desired.push(buildChatNotFound());
       } else if (chat.loading && !chat.messages.length && !chat.local.length) {
-        msgList.appendChild(buildChatSkeleton());
+        desired.push(buildChatSkeleton());
       } else if (chat.error && !chat.messages.length && !chat.local.length && !chat.running) {
-        msgList.appendChild(buildChatError());
-      } else if (!chat.messages.length && !chat.local.length && !chat.running) {
-        msgList.appendChild(buildChatEmpty());
+        desired.push(buildChatError());
+      } else if (!hasContent) {
+        desired.push(buildChatEmpty());
       } else {
-        const frag = document.createDocumentFragment();
-        if (chat.olderCursor || chat.olderPages > 0) frag.appendChild(buildOlderRow());
-        const liveIds = new Set();
-        for (const m of chat.messages) {
-          liveIds.add(m.id);
-          const sig = messageSig(m);
-          let cachedNode = chat.nodeCache.get(m.id);
-          if (!cachedNode || cachedNode.sig !== sig) {
-            cachedNode = { sig, node: buildMessageNode(m) };
-            chat.nodeCache.set(m.id, cachedNode);
+        const liveKeys = new Set();
+        if (chat.olderCursor || chat.olderPages > 0) {
+          const olderSig = `${chat.olderCursor || ''}|${chat.olderPages}|${chat.loadingOlder ? 1 : 0}`;
+          if (!chat.olderRowCache || chat.olderRowCache.sig !== olderSig) {
+            chat.olderRowCache = { sig: olderSig, node: buildOlderRow() };
           }
-          frag.appendChild(cachedNode.node);
+          liveKeys.add('__older__');
+          desired.push(chat.olderRowCache.node);
+        } else {
+          chat.olderRowCache = null;
         }
-        for (const id of [...chat.nodeCache.keys()]) if (!liveIds.has(id)) chat.nodeCache.delete(id);
-        for (const l of chat.local) frag.appendChild(buildLocalUserNode(l));
-        if (chat.running && !hasVisibleLiveText()) frag.appendChild(buildThinkingRow());
-        msgList.appendChild(frag);
+        for (const m of chat.messages) {
+          liveKeys.add(m.id);
+          const sig = messageSig(m);
+          const prevNode = chat.nodeCache.get(m.id);
+          let cachedNode = prevNode;
+          if (!cachedNode || cachedNode.sig !== sig) {
+            const node = buildMessageNode(m);
+            cachedNode = { sig, node };
+            chat.nodeCache.set(m.id, cachedNode);
+            if (!prevNode) animateEnter(node);
+          }
+          desired.push(cachedNode.node);
+        }
+        for (const l of chat.local) {
+          const key = 'local:' + l.id;
+          liveKeys.add(key);
+          const sig = (l.__delivery || '') + '|' + String(l.text || '');
+          const prevNode = chat.nodeCache.get(key);
+          let cachedNode = prevNode;
+          if (!cachedNode || cachedNode.sig !== sig) {
+            const node = buildLocalUserNode(l);
+            cachedNode = { sig, node };
+            chat.nodeCache.set(key, cachedNode);
+            if (!prevNode) animateEnter(node);
+          }
+          desired.push(cachedNode.node);
+        }
+        for (const key of [...chat.nodeCache.keys()]) if (!liveKeys.has(key)) chat.nodeCache.delete(key);
+        if (chat.running && !hasVisibleLiveText()) {
+          if (!chat.thinkingNode) chat.thinkingNode = buildThinkingRow();
+          desired.push(chat.thinkingNode);
+        }
       }
+      reconcileChildren(msgList, desired);
 
       if (chat.keepAnchor) {
         scroll.scrollTop = chat.keepAnchor.prevTop + (scroll.scrollHeight - chat.keepAnchor.prevHeight);
@@ -2437,7 +2604,6 @@
     }
 
     function renderDockPending() {
-      clear(pendingSlot);
       const lists = sessionPendingLists(sessionId);
       // limpa instâncias de formulários que não existem mais
       for (const fid of [...chat.formInstances.keys()]) {
@@ -2446,12 +2612,40 @@
           state.ui.formDrafts.delete(fid);
         }
       }
+      const desired = [];
+      const alive = new Set();
       for (const perm of lists.permissions) {
-        pendingSlot.appendChild(buildPermissionCard(perm, { compact: true, onChanged: onPendingChanged }));
+        if (!perm || !perm.id) continue;
+        const key = 'perm:' + perm.id;
+        alive.add(key);
+        const sig = permCardSig(perm);
+        let entry = chat.pendingCache.get(key);
+        const isNew = !entry;
+        if (!entry || entry.sig !== sig) {
+          const node = buildPermissionCard(perm, { compact: true, onChanged: onPendingChanged });
+          entry = { sig, node };
+          chat.pendingCache.set(key, entry);
+          if (isNew) animateEnter(node);
+        }
+        desired.push(entry.node);
       }
       for (const form of lists.forms) {
-        pendingSlot.appendChild(buildFormCard(form, { compact: true, chat, onChanged: onPendingChanged }));
+        if (!form || !form.id) continue;
+        const key = 'form:' + form.id;
+        alive.add(key);
+        const sig = formCardSig(form);
+        let entry = chat.pendingCache.get(key);
+        const isNew = !entry;
+        if (!entry || entry.sig !== sig) {
+          const node = buildFormCard(form, { compact: true, chat, onChanged: onPendingChanged });
+          entry = { sig, node };
+          chat.pendingCache.set(key, entry);
+          if (isNew) animateEnter(node);
+        }
+        desired.push(entry.node);
       }
+      for (const key of [...chat.pendingCache.keys()]) if (!alive.has(key)) chat.pendingCache.delete(key);
+      reconcileChildren(pendingSlot, desired);
       updateChatHeader();
       renderComposerState();
     }
@@ -2643,7 +2837,7 @@
       const queued = chat.running;
       const prevDraft = chat.draft;
       chat.sending = true;
-      const local = { id: 'local_' + ++localSeq, type: 'user', text, createdAt: Date.now(), __local: true, __delivery: queued ? 'queue' : 'steer' };
+      const local = { id: 'local_' + ++localSeq, type: 'user', text, createdAt: Date.now(), __local: true, __delivery: 'steer' };
       chat.local.push(local);
       chat.draft = '';
       syncTaFromDraft();
@@ -2651,11 +2845,11 @@
       chat.forceBottom = true;
       renderTimeline({});
       try {
-        await apiPost(`/api/sessions/${encodeId(sessionId)}/prompt`, queued ? { text, delivery: 'queue' } : { text });
+        await apiPost(`/api/sessions/${encodeId(sessionId)}/prompt`, { text, delivery: queued ? 'steer' : undefined });
         if (state.chat !== chat) return;
         chat.sending = false;
         if (queued) {
-          toast('Na fila — será enviada quando a sessão liberar.', 'info', 'clock');
+          toast('Enviada — o agente recebe na próxima etapa.', 'info', 'zap');
         } else {
           // otimista: a execução começa em seguida
           applyRunning(true);
@@ -3214,7 +3408,7 @@
     return card;
   }
   function buildNotice(m) {
-    const row = el('div', 'mrow notice enter');
+    const row = el('div', 'mrow notice');
     const pill = el('div', 'notice-pill');
     pill.append(icon('info', 'ic'), el('span', '', m.text || 'Aviso'));
     row.appendChild(pill);
@@ -3222,11 +3416,11 @@
   }
   function buildIdle(m) {
     if (m.error && (m.outcome === 'failed' || m.outcome === 'error')) {
-      const row = el('div', 'mrow notice enter');
+      const row = el('div', 'mrow notice');
       row.appendChild(buildErrCard(m.error, 'Execução falhou'));
       return row;
     }
-    const row = el('div', 'mrow idle-row enter');
+    const row = el('div', 'mrow idle-row');
     const pill = el('div', 'idle-pill');
     let label = 'Ocioso';
     let ic = 'clock';
@@ -3250,20 +3444,16 @@
     return row;
   }
   function buildUserMessage(m) {
-    const row = el('div', 'mrow user enter');
+    const row = el('div', 'mrow user');
     row.appendChild(el('div', 'bubble-user', m.text || ''));
     return row;
   }
   function buildLocalUserNode(l) {
-    const row = el('div', 'mrow user enter local');
+    const row = el('div', 'mrow user local');
     const wrap = el('div', 'bubble-wrap');
     wrap.appendChild(el('div', 'bubble-user', l.text));
     const tag = el('div', 'bubble-tag');
-    if (l.__delivery === 'queue') {
-      tag.append(icon('clock', 'ic-xs'), el('span', '', 'Na fila'));
-    } else {
-      tag.append(spinner('sm'), el('span', '', 'Enviando…'));
-    }
+    tag.append(spinner('sm'), el('span', '', 'Enviando…'));
     wrap.appendChild(tag);
     row.appendChild(wrap);
     return row;
@@ -3295,6 +3485,7 @@
       block.classList.toggle('open', open);
       head.setAttribute('aria-expanded', open ? 'true' : 'false');
       body.hidden = !open;
+      if (open) replayOpening(body);
     });
     block.append(head, body);
     return block;
@@ -3415,6 +3606,7 @@
       card.classList.toggle('open', now);
       head.setAttribute('aria-expanded', now ? 'true' : 'false');
       body.hidden = !now;
+      if (now) replayOpening(body);
     });
     card.append(head, body);
     return card;
@@ -3422,7 +3614,7 @@
 
   /* ---------- Assistente ---------- */
   function buildAssistantMessage(m) {
-    const row = el('div', 'mrow assistant enter');
+    const row = el('div', 'mrow assistant');
     const body = el('div', 'a-body');
     const parts = Array.isArray(m.parts) ? m.parts : [];
     const mkey = m.id;
@@ -5241,6 +5433,24 @@
   /* ============================================================
    * Tela: Atividade (permissões + formulários pendentes)
    * ============================================================ */
+  function permCardSig(perm, opts = {}) {
+    const id = perm && perm.id ? perm.id : '';
+    const busy = state.ui.permBusy.get(id) || '';
+    const error = state.ui.permError.get(id) || '';
+    const msgOpen = state.ui.permMsgOpen.has(id) ? '1' : '0';
+    const sess = opts.hideSession ? '' : [perm.sessionTitle || '', perm.sessionID || ''].join('~');
+    return [id, perm.action || '', asArray(perm.resources).join('\u0001'), perm.message || '', sess, busy, error, msgOpen].join('\u0002');
+  }
+  function formCardSig(form, opts = {}) {
+    let fieldsPart;
+    try {
+      fieldsPart = hashStr(JSON.stringify(form.fields || []));
+    } catch {
+      fieldsPart = 'x';
+    }
+    const sess = opts.hideSession ? '' : [form.sessionTitle || '', form.sessionID || ''].join('~');
+    return [form.id || '', form.title || '', sess, fieldsPart].join('\u0002');
+  }
   function renderActivity(root) {
     const screen = el('div', 'screen');
     const topbar = el('header', 'topbar');
@@ -5289,11 +5499,24 @@
       if (views.current === view) update();
     };
 
+    let activityRenderedSig = null;
+    function activityViewSig() {
+      const parts = [state.initialLoading ? 1 : 0, state.bootstrapLoaded ? 1 : 0, state.stale ? 1 : 0, state.syncError || ''];
+      for (const p of pendingFor()) parts.push('p:' + permCardSig(p));
+      for (const f of formsFor()) parts.push('f:' + formCardSig(f));
+      parts.push('r:' + state.sessions.filter((s) => !s.archived && s.running).length);
+      return parts.join('\u0003');
+    }
     function update() {
       renderConnPill(pill);
+      const actSig = activityViewSig();
+      if (actSig === activityRenderedSig) {
+        syncConnBanner(scroll, { prepend: true });
+        return;
+      }
+      activityRenderedSig = actSig;
       clear(scroll);
-      const banner = buildConnBanner();
-      if (banner) scroll.appendChild(banner);
+      syncConnBanner(scroll);
       const head = el('div', 'page-head');
       const h1 = el('h1', 'h1');
       const perms = pendingFor();
@@ -5576,13 +5799,29 @@
       }, 900);
     }
 
+    let lastSettingsSig = null;
+    function settingsViewSig() {
+      const perm = notifPermissionState();
+      return [
+        state.conn.opencode === false ? 'off' : state.conn.sse === 'open' ? 'on' : 'idle',
+        state.stale ? 1 : 0, state.serverName || '', state.lastSyncAt ? relTime(state.lastSyncAt) : '',
+        state.ui.installed || isStandalone() ? 1 : 0, state.ui.deferredInstall ? 1 : 0,
+        state.settings.notifications ? 1 : 0, perm, refreshing ? 1 : 0,
+        state.projectLabel || '', state.server && state.server.version ? state.server.version : '',
+      ].join('|');
+    }
     function update() {
       renderConnPill(pill);
+      const setSig = settingsViewSig();
+      if (setSig === lastSettingsSig) {
+        syncConnBanner(scroll, { prepend: true });
+        return;
+      }
+      lastSettingsSig = setSig;
       window.clearTimeout(notifPulseTimer);
       notifRefs = null;
       clear(scroll);
-      const banner = buildConnBanner();
-      if (banner) scroll.appendChild(banner);
+      syncConnBanner(scroll);
       const head = el('div', 'page-head');
       head.append(el('h1', 'h1', 'Ajustes'), el('p', 'sub', 'Conexão, notificações e segurança deste app.'));
       scroll.appendChild(head);
