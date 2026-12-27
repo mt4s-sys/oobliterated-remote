@@ -1,6 +1,9 @@
 package com.oobliterated.remote;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -24,7 +27,9 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /**
  * Casca Android (WebView) do Oobliterated Remote.
@@ -37,7 +42,12 @@ public class MainActivity extends Activity {
     private static final String PREFS = "oob";
     private static final String KEY_URL = "bridge_url";
     private static final String DEFAULT_URL = "http://192.168.3.136:8787";
-    private static final String UA_SUFFIX = " OobliteratedRemote/1.0";
+    private static final String UA_SUFFIX = " OobliteratedRemote/1.0.1";
+    // Pedido pronto para colar no chat do Oobliterated (OpenCode) no PC quando não conseguir conectar.
+    private static final String HELP_PROMPT =
+            "Eu não consegui conectar no Oobliterated Remote. Então faz aí pra mim e me diz o código. "
+            + "Siga o AGENTS.md em https://github.com/mt4s-sys/oobliterated-remote: deixe a ponte rodando "
+            + "e acessível no celular e me diga o endereço e o código de pareamento.";
 
     private static final int BG = Color.parseColor("#09090B");
     private static final int SURFACE = Color.parseColor("#18181B");
@@ -176,13 +186,18 @@ public class MainActivity extends Activity {
     }
 
     private View buildErrorView() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.setFillViewport(true);
+        scroll.setClickable(true);
+        scroll.setFocusable(true);
+
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundColor(BG);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(24), dp(24), dp(24), dp(24));
-        box.setClickable(true);
-        box.setFocusable(true);
+        scroll.addView(box, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView tag = new TextView(this);
         tag.setText("OOBLITERATED REMOTE");
@@ -269,7 +284,100 @@ public class MainActivity extends Activity {
         ep.topMargin = dp(14);
         box.addView(errorDetail, ep);
 
-        return box;
+        LinearLayout.LayoutParams oobParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        oobParams.topMargin = dp(26);
+        box.addView(buildOobHelp(), oobParams);
+
+        return scroll;
+    }
+
+    /** Cartão "Deixa o Oobliterated fazer por você": prompt pronto + botão de copiar. */
+    private View buildOobHelp() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(SURFACE);
+        cardBg.setCornerRadius(dp(16));
+        cardBg.setStroke(dp(1), BORDER);
+        card.setBackground(cardBg);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        TextView title = new TextView(this);
+        title.setText("Deixa o Oobliterated fazer por você");
+        title.setTextColor(SILVER);
+        title.setTextSize(15);
+        title.setTypeface(null, Typeface.BOLD);
+        card.addView(title);
+
+        TextView lead = new TextView(this);
+        lead.setText("Não conseguiu conectar? No PC, abra o chat do Oobliterated (OpenCode) e cole este pedido:");
+        lead.setTextColor(MUTED);
+        lead.setTextSize(12.5f);
+        lead.setLineSpacing(dp(1), 1f);
+        LinearLayout.LayoutParams leadParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        leadParams.topMargin = dp(6);
+        card.addView(lead, leadParams);
+
+        TextView prompt = new TextView(this);
+        prompt.setText(HELP_PROMPT);
+        prompt.setTextColor(Color.parseColor("#D7DAE2"));
+        prompt.setTextSize(12.5f);
+        prompt.setTypeface(Typeface.MONOSPACE);
+        prompt.setLineSpacing(dp(1), 1f);
+        prompt.setTextIsSelectable(true);
+        GradientDrawable promptBg = new GradientDrawable();
+        promptBg.setColor(BG);
+        promptBg.setCornerRadius(dp(10));
+        promptBg.setStroke(dp(1), BORDER);
+        prompt.setBackground(promptBg);
+        prompt.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams promptParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        promptParams.topMargin = dp(10);
+        card.addView(prompt, promptParams);
+
+        final Button copy = new Button(this);
+        copy.setText("Copiar pedido");
+        copy.setAllCaps(false);
+        copy.setTextColor(SILVER);
+        copy.setTextSize(14);
+        copy.setTypeface(null, Typeface.BOLD);
+        GradientDrawable copyBg = new GradientDrawable();
+        copyBg.setColor(Color.parseColor("#1D1D25"));
+        copyBg.setCornerRadius(dp(11));
+        copyBg.setStroke(dp(1), BORDER);
+        copy.setBackground(copyBg);
+        copy.setStateListAnimator(null);
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        copyParams.topMargin = dp(10);
+        card.addView(copy, copyParams);
+        copy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyHelpPrompt();
+                copy.setText("Pedido copiado!");
+                copy.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        copy.setText("Copiar pedido");
+                    }
+                }, 2400);
+            }
+        });
+        return card;
+    }
+
+    private void copyHelpPrompt() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Pedido ao Oobliterated", HELP_PROMPT));
+                Toast.makeText(this, "Pedido copiado — cole no Oobliterated no PC", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        } catch (Exception ignored) {
+            // cai no aviso abaixo
+        }
+        Toast.makeText(this, "Não deu para copiar — selecione o texto e copie", Toast.LENGTH_LONG).show();
     }
 
     private void showError(String detail) {

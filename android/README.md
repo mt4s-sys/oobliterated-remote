@@ -6,13 +6,14 @@ O que a casca faz:
 
 - Abre a ponte (padrão `http://192.168.3.136:8787`, endereço guardado nas preferências do app).
 - Tela nativa **"Não consegui falar com o PC"** quando a ponte não responde, com campo para digitar outro endereço (ex.: se o IP do PC mudou).
+- Nessa mesma tela, o cartão **"Deixa o Oobliterated fazer por você"**: o pedido pronto para o OpenCode no PC + botão **Copiar pedido** (a resposta do agente traz o endereço e o código de pareamento). O roteiro está em [`../AGENTS.md`](../AGENTS.md).
 - Links externos (outro site) abrem no navegador padrão; só a origem da ponte fica dentro do app.
 - Tema escuro `#09090B`, ícone do "O" pontilhado, vibração nas notificações e botão Voltar navegando no histórico do WebView.
 - Nenhum código do app ou token embutido: tudo vem da ponte.
 
 ## Baixar pronto
 
-O APK assinado fica em [`../dist/oobliterated-remote-1.0.0.apk`](../dist/oobliterated-remote-1.0.0.apk) e também nas [Releases](../../releases).
+O APK assinado fica em [`../dist/oobliterated-remote-1.0.1.apk`](../dist/oobliterated-remote-1.0.1.apk) e também nas [Releases](../../releases).
 
 No celular: abra o APK, permita "instalar de fontes desconhecidas" se o Android pedir, instale e abra com o celular na mesma rede Wi-Fi (ou Tailscale) do PC com a ponte no ar.
 
@@ -28,7 +29,7 @@ Requisitos (sem Android Studio/Gradle):
 # na raiz do repositório
 powershell -ExecutionPolicy Bypass -File android\build-apk.ps1 `
   -JavaHome "C:\caminho\jdk-21" -AndroidHome "C:\caminho\Android\Sdk" `
-  -Version 1.0.0 -VersionCode 1
+  -Version 1.0.1 -VersionCode 2
 ```
 
 O script também aceita `JAVA_HOME`/`ANDROID_HOME` do ambiente. Saída em `dist/oobliterated-remote-<versão>.apk`.

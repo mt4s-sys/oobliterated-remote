@@ -12,6 +12,8 @@
   const SVG_NS = ['http', '://www.w3.org', '/2000/svg'].join('');
   const MAX_PROMPT = 32000;
   const SESSION_PAGE = 100;
+  // Pedido pronto para colar no chat do Oobliterated (OpenCode) quando não conseguir conectar.
+  const HELP_PROMPT = 'Eu não consegui conectar no Oobliterated Remote. Então faz aí pra mim e me diz o código. Siga o AGENTS.md em https://github.com/mt4s-sys/oobliterated-remote: deixe a ponte rodando e acessível no celular e me diga o endereço e o código de pareamento.';
 
   const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -194,6 +196,47 @@
     } catch {
       return false;
     }
+  }
+  /* Cartão com o pedido pronto pro Oobliterated (quando não conseguir conectar). */
+  function buildAgentHelpCard(extraClass = '') {
+    const box = el('div', ('agent-help ' + extraClass).trim());
+    const title = el('div', 'agent-help-title');
+    title.append(icon('sparkles', 'ic-sm'), el('span', '', 'Deixa o Oobliterated fazer por você'));
+    const lead = el('p', 'agent-help-lead', 'No PC, abra o chat do Oobliterated (OpenCode) e cole este pedido:');
+    const quote = el('p', 'agent-help-prompt', HELP_PROMPT);
+    const actions = el('div', 'agent-help-actions');
+    const btn = el('button', 'btn btn-ghost btn-sm agent-help-copy');
+    btn.type = 'button';
+    const btnLabel = el('span', '', 'Copiar pedido');
+    btn.append(icon('copy', 'ic-xs'), btnLabel);
+    let resetTimer = 0;
+    btn.addEventListener('click', async () => {
+      const ok = await copyText(HELP_PROMPT);
+      clearTimeout(resetTimer);
+      btn.classList.toggle('copied', ok);
+      quote.classList.toggle('is-selected', !ok);
+      btnLabel.textContent = ok ? 'Pedido copiado!' : 'Texto selecionado — copie com calma';
+      if (ok) {
+        toast('Pedido copiado — cole no Oobliterated no PC', 'success', 'copy');
+      } else {
+        // Sem permissão de clipboard: deixa o pedido selecionado para o toque longo → Copiar.
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(quote);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } catch {}
+      }
+      resetTimer = setTimeout(() => {
+        btn.classList.remove('copied');
+        quote.classList.remove('is-selected');
+        btnLabel.textContent = 'Copiar pedido';
+      }, 2800);
+    });
+    actions.appendChild(btn);
+    box.append(title, lead, quote, actions);
+    return box;
   }
   function vibrate(pattern) {
     try {
@@ -1397,6 +1440,26 @@
     }
     return banner;
   }
+  // Banner de conexão + (quando há falha com botão de tentar de novo) o pedido pronto pro Oobliterated.
+  let homeHelpOpen = false;
+  function buildConnBannerNodes() {
+    const info = bannerInfo();
+    const nodes = [];
+    const banner = buildConnBanner();
+    if (banner) nodes.push(banner);
+    if (info && info.retry) {
+      const help = el('details', 'pair-help home-help');
+      // Mantém aberto entre re-renderizações do banner (o estado de conexão muda sozinho).
+      help.open = homeHelpOpen;
+      help.addEventListener('toggle', () => {
+        homeHelpOpen = help.open;
+      });
+      help.appendChild(el('summary', '', 'Não conseguiu conectar? O Oobliterated faz por você'));
+      help.appendChild(buildAgentHelpCard('is-in-details'));
+      nodes.push(help);
+    }
+    return nodes;
+  }
   function retryNow() {
     if (state.token) {
       if (state.conn.sse !== 'open') connectSse();
@@ -1561,6 +1624,12 @@
     card.append(label, input, errBox, btn, hint);
     screen.appendChild(card);
 
+    // Não conseguiu conectar? Pedido pronto pro Oobliterated (recolhido; abre sozinho em falha de rede).
+    const help = el('details', 'pair-help');
+    help.appendChild(el('summary', '', 'Não conseguiu conectar? O Oobliterated faz por você'));
+    help.appendChild(buildAgentHelpCard('is-in-details'));
+    screen.appendChild(help);
+
     const feats = el('div', 'pair-feats');
     for (const [ic, txt] of [
       ['zap', 'Tempo real'],
@@ -1652,6 +1721,7 @@
           else if (err.status === 429) msg = 'Muitas tentativas. Aguarde um minuto e tente de novo.';
         }
         showError(msg);
+        if (err instanceof ApiError && err.code === 'network_error') help.open = true;
         input.focus();
         try {
           input.select();
@@ -1931,8 +2001,7 @@
     function renderList() {
       clear(listSlot);
       clear(bannerSlot);
-      const banner = buildConnBanner();
-      if (banner) bannerSlot.appendChild(banner);
+      for (const node of buildConnBannerNodes()) bannerSlot.appendChild(node);
       const counts = homeFilterCounts();
       h1Count.textContent = state.homeFilter === 'archived' ? String(counts.archived) : state.homeFilter === 'all' ? String(counts.all) : state.homeFilter === 'running' ? String(counts.running) : String(counts.attention);
       sub.textContent = state.projectLabel ? `Projeto ${state.projectLabel} · OpenCode no seu PC.` : 'Acompanhe e controle o OpenCode do seu PC.';
@@ -1951,6 +2020,7 @@
         btn.append(icon('refresh', 'ic-md'), el('span', '', 'Tentar de novo'));
         btn.addEventListener('click', retryNow);
         em.appendChild(btn);
+        em.appendChild(buildAgentHelpCard('in-empty'));
         listSlot.appendChild(em);
         return;
       }
@@ -1992,9 +2062,9 @@
     function onConn() {
       renderConnPill(pill);
       clear(bannerSlot);
-      const banner = buildConnBanner();
-      if (banner) bannerSlot.prepend(banner);
-      else if (state.route.name === 'home') renderList();
+      const nodes = buildConnBannerNodes();
+      for (const node of nodes) bannerSlot.appendChild(node);
+      if (!nodes.length && state.route.name === 'home') renderList();
     }
     searchInput.value = state.homeSearch;
     searchInput.addEventListener('input', () => {
