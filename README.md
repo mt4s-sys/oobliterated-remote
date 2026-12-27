@@ -8,6 +8,27 @@ Você manda a mensagem no celular → ela cai no chat do PC (o mesmo chat, na me
 
 ---
 
+## Capturas
+
+<img src="docs/screenshots/01-sessoes.png" width="270" alt="Sessões"> <img src="docs/screenshots/02-chat-permissao.png" width="270" alt="Chat com permissão"> <img src="docs/screenshots/05-atividade.png" width="270" alt="Atividade">
+
+<img src="docs/screenshots/03-conversa.png" width="270" alt="Chat"> <img src="docs/screenshots/04-formulario.png" width="270" alt="Formulário do agente"> <img src="docs/screenshots/06-nova-sessao.png" width="270" alt="Nova sessão">
+
+<img src="docs/screenshots/07-menu-sessao.png" width="270" alt="Opções da sessão"> <img src="docs/screenshots/08-ajustes.png" width="270" alt="Ajustes">
+
+<sub>Sessões · Chat com permissão · Atividade &nbsp;|&nbsp; Chat · Formulário · Nova sessão &nbsp;|&nbsp; Opções da sessão · Ajustes — capturas feitas com o OpenCode de demonstração (`bridge/mock-opencode.mjs --demo`).</sub>
+
+---
+
+## Baixar e instalar
+
+- **APK (app Android):** [`dist/oobliterated-remote-1.0.0.apk`](dist/oobliterated-remote-1.0.0.apk) (89 KB) — também nas [Releases](../../releases). É uma casca WebView que abre a interface servida pela ponte (não tem o app embutido: precisa da ponte no ar). Android 7.0+.
+- **PWA (sem instalar nada):** abra o endereço da ponte no Chrome do Android e use **⋮ → Instalar app / Adicionar à tela inicial**.
+
+> O APK fala com a ponte em `http://192.168.3.136:8787` (endereço padrão). Se o IP do seu PC for outro, toque em **Conectar** na tela de erro do app e digite o endereço certo — ou recompile com o seu IP (veja [`android/README.md`](android/README.md)).
+
+---
+
 ## O que dá pra fazer pelo celular
 
 - Ver **todas as sessões** do Oobliterated (busca, filtros Todas / Trabalhando / Atenção / Arquivadas)
@@ -18,7 +39,7 @@ Você manda a mensagem no celular → ela cai no chat do PC (o mesmo chat, na me
 - **Gerenciar a sessão**: trocar modelo, trocar agente, renomear, compactar contexto, bifurcar (fork), arquivar/restaurar e apagar
 - **Central de Atividade** com todas as pendências de todas as sessões
 - **Notificações** quando uma permissão chega ou quando uma sessão que estava trabalhando termina (com o app em segundo plano)
-- **Instalar como app** no Android (ícone na tela inicial, tela cheia, tema escuro) — é um PWA, sem loja de apps
+- **Instalar como app** no Android: pelo APK em [`dist/`](dist/) ou pelo PWA (Chrome → "Instalar app") — ícone na tela inicial, tela cheia, tema escuro, sem loja de apps
 
 ---
 
@@ -64,7 +85,7 @@ Precisa do **Node.js LTS** instalado (no Windows, o instalador oficial coloca em
 
 1. No **Chrome do Android**, abra o endereço mostrado (ex.: `http://192.168.1.50:8787`).
 2. Digite o **código de pareamento** exibido no terminal do PC.
-3. Pronto: você já está no app. Para instalar: menu **⋮ → Instalar app / Adicionar à tela inicial**.
+3. Pronto: você já está no app. Para instalar: menu **⋮ → Instalar app / Adicionar à tela inicial** — ou use o APK de [`dist/`](dist/) (instale e abra; se o IP do PC não for o padrão do APK, informe o endereço na tela de erro).
 
 > O código de pareamento é renovado a cada pareamento. Se precisar dele de novo sem olhar o terminal, rode **`mostrar-codigo.cmd`** ou abra `bridge\data\pair-code.txt`.
 
@@ -108,18 +129,25 @@ oobliterated-remote/
 ├─ install-autostart.ps1     liga/desliga a ponte junto com o Windows
 ├─ show-pair.mjs             script do mostrar-codigo
 ├─ PROTOCOL.md               contrato entre a ponte e o app (fonte da verdade)
-├─ docs/opencode-openapi.json  spec da API do OpenCode usada como referência
+├─ docs/
+│  ├─ opencode-openapi.json  spec da API do OpenCode usada como referência
+│  └─ screenshots/           capturas do app usadas neste README
+├─ dist/                     APK assinado pronto para instalar no celular
 ├─ bridge/                   servidor Node.js (zero dependências)
 │  ├─ server.mjs             entrada da ponte (HTTP + SSE + estáticos)
 │  ├─ start-remote.ps1       inicia a ponte pelo PowerShell
 │  ├─ lib/                   config, cliente OpenCode, escopo, normalização, util
 │  ├─ mock-opencode.mjs      OpenCode falso para testes/demonstração (--demo)
-│  ├─ data/                  config.json (token), pair-code.txt
+│  ├─ data/                  config.json (token), pair-code.txt (não versionado)
 │  └─ test/                  testes da ponte e smoke ao vivo (live-smoke.mjs)
-└─ app/                      PWA (HTML/CSS/JS puro, sem build)
-   ├─ index.html, styles.css, app.js
-   ├─ manifest.webmanifest, sw.js, icons/
-   └─ test/                  auditoria estática do PWA
+├─ app/                      PWA (HTML/CSS/JS puro, sem build)
+│  ├─ index.html, styles.css, app.js
+│  ├─ manifest.webmanifest, sw.js, icons/
+│  └─ test/                  auditoria estática do PWA
+└─ android/                  casca Android (WebView) que gera o APK, sem Gradle
+   ├─ AndroidManifest.xml, src/, res/
+   ├─ build-apk.ps1          build completo com aapt2/javac/d8/apksigner
+   └─ README.md              como compilar e trocar o endereço padrão
 ```
 
 ## Configuração (variáveis de ambiente)

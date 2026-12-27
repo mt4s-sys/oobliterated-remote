@@ -6,3 +6,8 @@ node_modules/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Android: artefatos de build e chave de assinatura local (NÃO versionar a chave)
+android/build/
+android/keystore/
+*.idsig
