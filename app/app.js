@@ -257,7 +257,7 @@
   }
   function isStandalone() {
     try {
-      return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || isNativeShell();
     } catch {
       return false;
     }
@@ -1317,17 +1317,107 @@
   /* ============================================================
    * Notificações (service worker) + transições de estado
    * ============================================================ */
+  function nativeNotifBridge() {
+    try {
+      const nb = window.OobNative;
+      if (nb && typeof nb.notificationsAvailable === 'function' && nb.notificationsAvailable()) return nb;
+    } catch {}
+    return null;
+  }
+  function isNativeShell() {
+    try {
+      return /OobliteratedRemote\//.test(navigator.userAgent || '');
+    } catch {
+      return false;
+    }
+  }
   function notifSupported() {
-    return typeof Notification !== 'undefined';
+    return !!nativeNotifBridge() || typeof Notification !== 'undefined';
+  }
+  function notifPermissionState() {
+    const nb = nativeNotifBridge();
+    if (nb) {
+      try {
+        const p = String(nb.permission());
+        return p === 'granted' || p === 'denied' || p === 'default' ? p : 'default';
+      } catch {
+        return 'default';
+      }
+    }
+    if (!notifSupported()) return 'unsupported';
+    try {
+      return Notification.permission;
+    } catch {
+      return 'unsupported';
+    }
   }
   function notifActive() {
-    return state.settings.notifications && notifSupported() && Notification.permission === 'granted';
+    return state.settings.notifications && notifPermissionState() === 'granted';
+  }
+  let nativeNotifWaiters = [];
+  function settleNativeNotifPermission(result) {
+    const kind = result === 'granted' ? 'granted' : result === 'denied' ? 'denied' : 'default';
+    const list = nativeNotifWaiters.splice(0);
+    for (const fn of list) {
+      try {
+        fn(kind);
+      } catch {}
+    }
+  }
+  window.__oobNativeNotifPermission = (result) => settleNativeNotifPermission(result);
+  window.__oobNativeResume = () => {
+    if (state.route.name === 'settings' && settingsView) settingsView.update();
+  };
+  function requestNotifPermission() {
+    const nb = nativeNotifBridge();
+    if (nb) {
+      return new Promise((resolve) => {
+        let timer = 0;
+        let settled = false;
+        const done = (v) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(v === 'granted' || v === 'denied' ? v : 'default');
+        };
+        nativeNotifWaiters.push(done);
+        timer = window.setTimeout(() => {
+          const i = nativeNotifWaiters.indexOf(done);
+          if (i >= 0) nativeNotifWaiters.splice(i, 1);
+          done(notifPermissionState());
+        }, 90000);
+        try {
+          nb.requestPermission();
+        } catch {
+          const i = nativeNotifWaiters.indexOf(done);
+          if (i >= 0) nativeNotifWaiters.splice(i, 1);
+          done('denied');
+        }
+      });
+    }
+    if (typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
+      return Promise.resolve('unsupported');
+    }
+    try {
+      return Promise.resolve(Notification.requestPermission()).catch(() => 'denied');
+    } catch {
+      return Promise.resolve('denied');
+    }
   }
   function appHidden() {
     return document.visibilityState === 'hidden' || document.hidden;
   }
   async function pushNotification(title, body, opts = {}) {
     if (!notifActive()) return false;
+    const nb = nativeNotifBridge();
+    if (nb) {
+      try {
+        nb.notify(String(title), String(body), String(opts.tag || ''));
+        return true;
+      } catch {
+        return false;
+      }
+    }
     const options = {
       body,
       icon: '/icons/icon-192.png',
@@ -5609,16 +5699,14 @@
   /* ============================================================
    * Tela: Ajustes
    * ============================================================ */
-  function notifPermissionState() {
-    if (!notifSupported()) return 'unsupported';
-    try {
-      return Notification.permission;
-    } catch {
-      return 'unsupported';
-    }
-  }
   function notifNoteText(perm) {
+    const native = !!nativeNotifBridge();
     if (perm === 'unsupported') return 'Este navegador não oferece notificações.';
+    if (native) {
+      if (perm === 'denied') return 'Notificações bloqueadas pelo Android. Libere nas configurações do app.';
+      if (perm === 'default') return 'Toque no interruptor para permitir notificações do Android.';
+      return 'Notificações nativas — os avisos chegam mesmo com o app em segundo plano.';
+    }
     if (perm === 'denied') return 'Notificações bloqueadas pelo navegador. Libere nas permissões do site (cadeado ao lado do endereço).';
     if (isStandalone()) return 'App instalado — os avisos funcionam mesmo em segundo plano.';
     return 'Dica: instale o app na tela inicial para receber os avisos em segundo plano.';
@@ -5640,23 +5728,27 @@
     if (settingsView && settingsView.setNotifBusy) settingsView.setNotifBusy(true);
     let perm = notifPermissionState();
     if (perm === 'default') {
-      try {
-        perm = await Notification.requestPermission();
-      } catch {
-        perm = 'denied';
-      }
+      perm = await requestNotifPermission();
+      if (perm !== 'granted' && perm !== 'denied') perm = notifPermissionState();
     }
+    const native = !!nativeNotifBridge();
     let kind = 'denied';
     if (perm === 'granted') {
       state.settings.notifications = true;
       saveSettings();
       state.ui.knownPending = pendingIdsSet();
-      toast('Notificações ativadas.', 'success', 'bell');
+      toast(native ? 'Notificações do Android ativadas.' : 'Notificações ativadas.', 'success', 'bell');
       kind = 'on';
     } else if (perm === 'denied') {
       state.settings.notifications = false;
       saveSettings();
-      toast('Notificações bloqueadas pelo navegador. Libere nas configurações do site (cadeado na barra de endereço).', 'warn', 'bell-off');
+      toast(
+        native
+          ? 'Notificações bloqueadas no Android. Libere nas configurações do app.'
+          : 'Notificações bloqueadas pelo navegador. Libere nas configurações do site (cadeado na barra de endereço).',
+        'warn',
+        'bell-off',
+      );
     } else {
       state.settings.notifications = false;
       toast('Permissão de notificações não concedida.', 'warn', 'bell-off');

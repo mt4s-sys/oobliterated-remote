@@ -189,6 +189,20 @@ test('notificações: ativação animada sem reconstruir a tela (switch + pulso/
   assert.ok(js.includes('settingsView.syncNotif(kind)') && js.includes('settingsView.setNotifBusy(true)'), 'toggleNotifications deve atualizar o switch no lugar');
 });
 
+test('APK: notificações nativas via bridge JS (WebView não tem Notification)', () => {
+  const root = path.resolve(APP_DIR, '..', 'android');
+  const java = fs.readFileSync(path.join(root, 'src', 'com', 'oobliterated', 'remote', 'MainActivity.java'), 'utf8');
+  const manifest = fs.readFileSync(path.join(root, 'AndroidManifest.xml'), 'utf8');
+  for (const t of ['addJavascriptInterface(new NativeBridge(), "OobNative")', 'notificationsAvailable', 'POST_NOTIFICATIONS', 'deliverNativeNotifPermission', 'postNativeNotification', 'onRequestPermissionsResult']) {
+    assert.ok(java.includes(t), 'MainActivity sem a bridge de notificações: ' + t);
+  }
+  assert.ok(manifest.includes('android.permission.POST_NOTIFICATIONS'), 'manifesto sem POST_NOTIFICATIONS');
+  for (const t of ['nativeNotifBridge', '__oobNativeNotifPermission', '__oobNativeResume', 'requestNotifPermission']) {
+    assert.ok(js.includes(t), 'app.js sem suporte à bridge nativa: ' + t);
+  }
+  assert.ok(!/notifPermissionState\(\)[\s\S]{0,80}Notification\.permission/.test(js.replace(/try \{\s*return Notification\.permission;[\s\S]{0,40}\}/, '')), 'permissão não pode depender só de Notification');
+});
+
 test('sprite SVG: todos os ícones usados no JS existem no HTML', () => {
   const symbols = new Set([...html.matchAll(/<symbol\s+id="i-([a-z0-9-]+)"/g)].map((m) => m[1]));
   const used = new Set();

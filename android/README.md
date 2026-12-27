@@ -8,11 +8,12 @@ O que a casca faz:
 - Tela nativa **"Não consegui falar com o PC"** quando a ponte não responde, com campo para digitar outro endereço (ex.: se o IP do PC mudou).
 - Links externos (outro site) abrem no navegador padrão; só a origem da ponte fica dentro do app.
 - Tema escuro `#09090B`, ícone do "O" pontilhado, vibração nas notificações e botão Voltar navegando no histórico do WebView.
+- **Notificações nativas do Android**: o WebView não tem Web Notifications, então a casca expõe `window.OobNative` (permissão `POST_NOTIFICATIONS` no Android 13+, canal de notificação, `notify` com título/texto/tag). O PWA usa essa bridge quando existe; o interruptor de Notificações em Ajustes abre o pedido de permissão do Android e mostra o estado real.
 - Nenhum código do app ou token embutido: tudo vem da ponte.
 
 ## Baixar pronto
 
-O APK assinado fica em [`../dist/oobliterated-remote-1.0.2.apk`](../dist/oobliterated-remote-1.0.2.apk) e também nas [Releases](../../releases).
+O APK assinado fica em [`../dist/oobliterated-remote-1.0.3.apk`](../dist/oobliterated-remote-1.0.3.apk) e também nas [Releases](../../releases).
 
 No celular: abra o APK, permita "instalar de fontes desconhecidas" se o Android pedir, instale e abra com o celular na mesma rede Wi-Fi (ou Tailscale) do PC com a ponte no ar.
 
@@ -28,7 +29,7 @@ Requisitos (sem Android Studio/Gradle):
 # na raiz do repositório
 powershell -ExecutionPolicy Bypass -File android\build-apk.ps1 `
   -JavaHome "C:\caminho\jdk-21" -AndroidHome "C:\caminho\Android\Sdk" `
-  -Version 1.0.2 -VersionCode 3
+  -Version 1.0.3 -VersionCode 4
 ```
 
 O script também aceita `JAVA_HOME`/`ANDROID_HOME` do ambiente. Saída em `dist/oobliterated-remote-<versão>.apk`.

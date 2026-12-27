@@ -22,7 +22,7 @@ Você manda a mensagem no celular → ela cai no chat do PC (o mesmo chat, na me
 
 ## Baixar e instalar
 
-- **APK (app Android):** [`dist/oobliterated-remote-1.0.2.apk`](dist/oobliterated-remote-1.0.2.apk) (≈89 KB) — também nas [Releases](../../releases). É uma casca WebView que abre a interface servida pela ponte (não tem o app embutido: precisa da ponte no ar). Android 7.0+.
+- **APK (app Android):** [`dist/oobliterated-remote-1.0.3.apk`](dist/oobliterated-remote-1.0.3.apk) (≈93 KB) — também nas [Releases](../../releases). É uma casca WebView que abre a interface servida pela ponte (não tem o app embutido: precisa da ponte no ar). Android 7.0+.
 - **PWA (sem instalar nada):** abra o endereço da ponte no Chrome do Android e use **⋮ → Instalar app / Adicionar à tela inicial**.
 
 > O APK fala com a ponte em `http://192.168.3.136:8787` (endereço padrão). Se o IP do seu PC for outro, toque em **Conectar** na tela de erro do app e digite o endereço certo — ou recompile com o seu IP (veja [`android/README.md`](android/README.md)).
@@ -48,11 +48,11 @@ O agente segue o [`AGENTS.md`](AGENTS.md) deste repo: sobe/reinicia a ponte, con
 - Ver **todas as sessões** do Oobliterated (busca, filtros Todas / Trabalhando / Atenção / Arquivadas)
 - **Criar sessão** escolhendo agente, modelo e mensagem inicial
 - **Conversar** com streaming ao vivo, markdown, blocos de raciocínio e cartões de ferramentas (entrada/saída)
-- **Parar** uma resposta em andamento ou **enfileirar** mensagem enquanto a sessão trabalha
+- **Parar** uma resposta em andamento ou **enviar mensagem durante a execução** (vai como `steer` — o agente recebe na próxima etapa)
 - **Aprovar / recusar permissões** (uma vez, sempre ou recusar) e responder **formulários** do agente
 - **Gerenciar a sessão**: trocar modelo, trocar agente, renomear, compactar contexto, bifurcar (fork), arquivar/restaurar e apagar
 - **Central de Atividade** com todas as pendências de todas as sessões
-- **Notificações** quando uma permissão chega ou quando uma sessão que estava trabalhando termina (com o app em segundo plano)
+- **Notificações** quando uma permissão chega ou quando uma sessão que estava trabalhando termina (com o app em segundo plano) — no APK são notificações nativas do Android (`POST_NOTIFICATIONS`); no navegador usam o service worker
 - **Instalar como app** no Android: pelo APK em [`dist/`](dist/) ou pelo PWA (Chrome → "Instalar app") — ícone na tela inicial, tela cheia, tema escuro, sem loja de apps
 
 ---

@@ -1,13 +1,22 @@
 package com.oobliterated.remote;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -15,6 +24,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.inputmethod.EditorInfo;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -37,7 +47,10 @@ public class MainActivity extends Activity {
     private static final String PREFS = "oob";
     private static final String KEY_URL = "bridge_url";
     private static final String DEFAULT_URL = "http://192.168.3.136:8787";
-    private static final String UA_SUFFIX = " OobliteratedRemote/1.0.2";
+    private static final String UA_SUFFIX = " OobliteratedRemote/1.0.3";
+    private static final int REQ_NOTIF = 71;
+    private static final String CHANNEL_ID = "oob_remote";
+    private static final String KEY_NOTIF_ASKED = "notif_asked";
 
     private static final int BG = Color.parseColor("#09090B");
     private static final int SURFACE = Color.parseColor("#18181B");
@@ -80,6 +93,9 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(true);
         s.setUserAgentString(s.getUserAgentString() + UA_SUFFIX);
+
+        // Notificações nativas do Android para o PWA (o WebView não tem Web Notifications).
+        web.addJavascriptInterface(new NativeBridge(), "OobNative");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -288,6 +304,154 @@ public class MainActivity extends Activity {
         if (errorView != null) errorView.setVisibility(View.GONE);
     }
 
+    /* ---------------- notificações nativas (bridge JS) ---------------- */
+
+    private boolean notificationsGranted() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        return nm != null && nm.areNotificationsEnabled();
+    }
+
+    private void deliverNativeNotifPermission(String result) {
+        if (web == null) return;
+        final String safe = "granted".equals(result) ? "granted" : "denied".equals(result) ? "denied" : "default";
+        final String js = "window.__oobNativeNotifPermission && window.__oobNativeNotifPermission('" + safe + "')";
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (web != null) {
+                    try {
+                        web.evaluateJavascript(js, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        });
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void requestNativeNotifPermission() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_NOTIF_ASKED, true).apply();
+        if (notificationsGranted()) {
+            deliverNativeNotifPermission("granted");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF);
+        } else {
+            // Antes do Android 13 o aviso é só nas configurações do app.
+            deliverNativeNotifPermission("denied");
+            openNotificationSettings();
+        }
+    }
+
+    private void postNativeNotification(String title, String body, String tag) {
+        if (!notificationsGranted()) return;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Oobliterated Remote", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("Permissões, formulários e sessões concluídas");
+            ch.enableVibration(true);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = new Intent(this, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder nb;
+        if (Build.VERSION.SDK_INT >= 26) {
+            nb = new Notification.Builder(this, CHANNEL_ID);
+        } else {
+            nb = new Notification.Builder(this);
+        }
+        nb.setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new Notification.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setCategory(Notification.CATEGORY_MESSAGE);
+        if (Build.VERSION.SDK_INT < 26) {
+            nb.setPriority(Notification.PRIORITY_HIGH);
+            nb.setDefaults(Notification.DEFAULT_ALL);
+        }
+        int id = tag == null || tag.isEmpty() ? (int) (System.currentTimeMillis() & 0x7FFFFFFF) : tag.hashCode();
+        try {
+            nm.notify(id, nb.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIF) {
+            boolean ok = grantResults != null && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            deliverNativeNotifPermission(ok ? "granted" : "denied");
+        }
+    }
+
+    private final class NativeBridge {
+        @JavascriptInterface
+        public boolean notificationsAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String permission() {
+            if (notificationsGranted()) return "granted";
+            boolean asked = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_NOTIF_ASKED, false);
+            return asked ? "denied" : "default";
+        }
+
+        @JavascriptInterface
+        public void requestPermission() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    requestNativeNotifPermission();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void notify(String title, String body, String tag) {
+            final String t = title == null ? "" : title;
+            final String b = body == null ? "" : body;
+            final String tg = tag == null ? "" : tag;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    postNativeNotification(t, b, tg);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    openNotificationSettings();
+                }
+            });
+        }
+    }
+
     /* ---------------- ciclo de vida ---------------- */
 
     @Override
@@ -306,7 +470,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) web.resumeTimers();
+        if (web != null) {
+            web.resumeTimers();
+            // Voltou das configurações do Android? O PWA reavalia a permissão de notificações.
+            web.evaluateJavascript("window.__oobNativeResume && window.__oobNativeResume()", null);
+        }
     }
 
     @Override
@@ -318,6 +486,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (web != null) {
+            try {
+                web.removeJavascriptInterface("OobNative");
+            } catch (Exception ignored) {
+            }
             web.destroy();
             web = null;
         }
