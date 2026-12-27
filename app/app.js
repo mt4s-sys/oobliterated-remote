@@ -5394,6 +5394,12 @@
       return 'unsupported';
     }
   }
+  function notifNoteText(perm) {
+    if (perm === 'unsupported') return 'Este navegador não oferece notificações.';
+    if (perm === 'denied') return 'Notificações bloqueadas pelo navegador. Libere nas permissões do site (cadeado ao lado do endereço).';
+    if (isStandalone()) return 'App instalado — os avisos funcionam mesmo em segundo plano.';
+    return 'Dica: instale o app na tela inicial para receber os avisos em segundo plano.';
+  }
   async function toggleNotifications(want) {
     if (!notifSupported()) {
       toast('Este navegador não permite notificações.', 'error', 'bell-off');
@@ -5403,9 +5409,12 @@
     if (!want) {
       state.settings.notifications = false;
       saveSettings();
-      if (settingsView) settingsView.update();
+      if (settingsView && settingsView.syncNotif) settingsView.syncNotif('off');
+      else if (settingsView) settingsView.update();
       return;
     }
+    // Mantém o interruptor na tela (sem rebuild) para a transição de ativação rodar.
+    if (settingsView && settingsView.setNotifBusy) settingsView.setNotifBusy(true);
     let perm = notifPermissionState();
     if (perm === 'default') {
       try {
@@ -5414,19 +5423,23 @@
         perm = 'denied';
       }
     }
+    let kind = 'denied';
     if (perm === 'granted') {
       state.settings.notifications = true;
       saveSettings();
       state.ui.knownPending = pendingIdsSet();
       toast('Notificações ativadas.', 'success', 'bell');
+      kind = 'on';
     } else if (perm === 'denied') {
       state.settings.notifications = false;
       saveSettings();
       toast('Notificações bloqueadas pelo navegador. Libere nas configurações do site (cadeado na barra de endereço).', 'warn', 'bell-off');
     } else {
+      state.settings.notifications = false;
       toast('Permissão de notificações não concedida.', 'warn', 'bell-off');
     }
-    if (settingsView) settingsView.update();
+    if (settingsView && settingsView.syncNotif) settingsView.syncNotif(kind);
+    else if (settingsView) settingsView.update();
   }
   function showInstallHelp() {
     openSheet((api) => {
@@ -5530,8 +5543,43 @@
       return h;
     };
 
+    let notifRefs = null;
+    let notifPulseTimer = 0;
+    function setNotifBusy(busy) {
+      if (!notifRefs) return;
+      notifRefs.sw.classList.toggle('is-busy', busy);
+      notifRefs.row.classList.toggle('is-busy', busy);
+      notifRefs.row.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+    function syncNotif(kind) {
+      if (!notifRefs) {
+        update();
+        return;
+      }
+      const perm = notifPermissionState();
+      const { row, sw, cb, note } = notifRefs;
+      setNotifBusy(false);
+      cb.checked = state.settings.notifications && perm === 'granted';
+      cb.disabled = perm === 'unsupported';
+      row.classList.toggle('is-on', cb.checked);
+      note.textContent = notifNoteText(perm);
+      note.hidden = !note.textContent;
+      row.classList.remove('just-on', 'just-off', 'just-denied');
+      if (kind === 'on' || kind === 'off' || kind === 'denied') {
+        // Reflow para a animação CSS reiniciar mesmo em toggles seguidos.
+        void row.offsetWidth;
+        row.classList.add(kind === 'on' ? 'just-on' : kind === 'off' ? 'just-off' : 'just-denied');
+      }
+      window.clearTimeout(notifPulseTimer);
+      notifPulseTimer = window.setTimeout(() => {
+        row.classList.remove('just-on', 'just-off', 'just-denied');
+      }, 900);
+    }
+
     function update() {
       renderConnPill(pill);
+      window.clearTimeout(notifPulseTimer);
+      notifRefs = null;
       clear(scroll);
       const banner = buildConnBanner();
       if (banner) scroll.appendChild(banner);
@@ -5599,19 +5647,15 @@
       sw.append(cb, el('span', 'track'));
       cb.addEventListener('change', () => toggleNotifications(cb.checked));
       row.append(mainN, sw);
+      row.classList.toggle('is-on', cb.checked);
       cNotif.appendChild(row);
-      let noteText = '';
-      if (perm === 'unsupported') noteText = 'Este navegador não oferece notificações.';
-      else if (perm === 'denied') noteText = 'Notificações bloqueadas pelo navegador. Libere nas permissões do site (cadeado ao lado do endereço).';
-      else if (isStandalone()) noteText = 'App instalado — os avisos funcionam mesmo em segundo plano.';
-      else noteText = 'Dica: instale o app na tela inicial para receber os avisos em segundo plano.';
-      if (noteText) {
-        const note = el('p', 'card-desc');
-        note.style.marginTop = '11px';
-        note.style.marginBottom = '0';
-        note.textContent = noteText;
-        cNotif.appendChild(note);
-      }
+      const note = el('p', 'card-desc');
+      note.style.marginTop = '11px';
+      note.style.marginBottom = '0';
+      note.textContent = notifNoteText(perm);
+      note.hidden = !note.textContent;
+      cNotif.appendChild(note);
+      notifRefs = { row, sw, cb, note };
       scroll.appendChild(cNotif);
 
       /* Aplicativo */
@@ -5675,6 +5719,8 @@
 
     const view = {
       update,
+      syncNotif,
+      setNotifBusy,
       onConn: () => {
         update();
       },

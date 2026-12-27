@@ -1,5 +1,5 @@
 /* Oobliterated Remote — service worker (shell offline; NUNCA cacheia /api/*). */
-const CACHE = 'oob-remote-static-v8';
+const CACHE = 'oob-remote-static-v9';
 const ASSETS = [
   '/',
   '/index.html',

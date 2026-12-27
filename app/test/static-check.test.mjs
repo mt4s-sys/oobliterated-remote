@@ -178,6 +178,16 @@ test('o pedido pro Oobliterated fica no PC (README/AGENTS.md), não dentro do ap
   assert.ok(readme.includes(promptHead) && readme.includes('## Não conseguiu conectar?'), 'README sem a seção do pedido');
 });
 
+test('notificações: ativação animada sem reconstruir a tela (switch + pulso/brilho)', () => {
+  for (const token of ['syncNotif', 'setNotifBusy', 'just-on', 'just-off', 'just-denied']) {
+    assert.ok(js.includes(token), `app.js sem o estado de animação: ${token}`);
+  }
+  for (const token of ['switchOnPulse', 'switchOffSettle', 'switchBusy', 'knobSettle', 'notifTitleGlow', 'notifDenyShake', '.notif-row.is-on']) {
+    assert.ok(css.includes(token), `styles.css sem a animação: ${token}`);
+  }
+  assert.ok(js.includes('settingsView.syncNotif(kind)') && js.includes('settingsView.setNotifBusy(true)'), 'toggleNotifications deve atualizar o switch no lugar');
+});
+
 test('sprite SVG: todos os ícones usados no JS existem no HTML', () => {
   const symbols = new Set([...html.matchAll(/<symbol\s+id="i-([a-z0-9-]+)"/g)].map((m) => m[1]));
   const used = new Set();
