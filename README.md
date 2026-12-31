@@ -1,5 +1,13 @@
 # Oobliterated Remote
 
+<p align="center">
+  <img src="https://img.shields.io/badge/ANDROID-7.0%2B-0b0d10?style=for-the-badge&logo=android&logoColor=3ddc84" alt="Android 7.0+">
+  <img src="https://img.shields.io/badge/NODE.JS-18%2B-0b0d10?style=for-the-badge&logo=nodedotjs&logoColor=5fa04e" alt="Node.js 18+">
+  <img src="https://img.shields.io/badge/PWA-INSTAL%C3%81VEL-0b0d10?style=for-the-badge&logo=pwa&logoColor=ff79c6" alt="PWA instalável">
+  <img src="https://img.shields.io/badge/SSE-TEMPO_REAL-0b0d10?style=for-the-badge" alt="Streaming em tempo real via SSE">
+  <img src="https://img.shields.io/github/v/release/mt4s-sys/oobliterated-remote?style=for-the-badge&label=RELEASE&labelColor=0b0d10&color=0b0d10&logo=github&logoColor=ff79c6" alt="Última release">
+</p>
+
 Controle o chat do **OpenCode** do projeto **Oobliterated** pelo celular (Android), de casa ou de onde estiver.
 Você manda a mensagem no celular → ela cai no chat do PC (o mesmo chat, na mesma sessão) → a resposta, as ferramentas e os pedidos de permissão aparecem no celular em tempo real.
 
